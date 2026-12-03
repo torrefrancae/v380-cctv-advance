@@ -142,7 +142,8 @@
       pointer-events: none;
     }
     #live-rec[data-on="1"] { display: inline-flex; }
-    #live-rec[data-kind="motion"] { background: rgba(46, 125, 50, 0.92); }
+    #live-rec[data-kind="motion"][data-ok="0"] { background: rgba(90, 96, 104, 0.92); }
+    #live-rec[data-kind="motion"][data-ok="1"] { background: rgba(160, 28, 28, 0.92); }
     #live-rec[data-kind="always"] { background: rgba(32, 110, 150, 0.92); }
     #live-rec .dot {
       width: 8px; height: 8px; border-radius: 50%; background: #fff;
@@ -575,7 +576,7 @@
     let motionMinPercent = 2;
     let motionMinSeconds = 4;
 
-    function setLiveRec(recording, file, bytes, motion, motionPercent) {
+    function setLiveRec(recording, file, bytes, motion, motionPercent, motionQualified, qualifiedSeconds) {
       if (!liveRec) return;
       const show = workspace.classList.contains("live") && !viewer.hidden && (
         (liveRecordMode === "always" && recording) ||
@@ -585,19 +586,27 @@
       liveRec.dataset.on = show ? "1" : "";
       if (!show) {
         liveRec.dataset.kind = "";
+        liveRec.dataset.ok = "";
         liveRecText.textContent = "";
         return;
       }
       const kind = liveRecordMode === "motion" ? "motion" : "always";
+      const ok = kind === "motion" && Boolean(motionQualified);
       liveRec.dataset.kind = kind;
+      liveRec.dataset.ok = kind === "motion" ? (ok ? "1" : "0") : "";
       const label = file ? String(file).split("/").pop().replace(/\.mp4$/i, "") : "";
       const size = Number(bytes) > 0 ? " · " + (Number(bytes) / 1024 / 1024).toFixed(1) + " MB" : "";
       const amount = kind === "motion" && Number(motionPercent) > 0
         ? " " + (Math.round(Number(motionPercent) * 10) / 10) + "%"
         : kind === "motion" ? " 0%" : "";
-      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + amount + (label ? " · " + label : "") + size;
+      const held = kind === "motion"
+        ? " · " + (Math.round((Number(qualifiedSeconds) || 0) * 10) / 10) + "s/" + motionMinSeconds + "s"
+        : "";
+      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + amount + held + (label ? " · " + label : "") + size;
       liveRec.title = kind === "motion"
-        ? "Changed pixels vs last frame. Raise sensitivity if this stays near 0%; lower it if tiny noise keeps recording."
+        ? (ok
+          ? "Minimum motion met. This clip will be kept when the burst ends."
+          : "Gray until motion stays above " + motionMinPercent + "% for " + motionMinSeconds + "s. Then it turns red and the clip can be kept.")
         : "Continuous live recording is saving to disk.";
     }
 
@@ -610,14 +619,14 @@
     function stopLiveRecPoll() {
       if (liveRecTimer) clearInterval(liveRecTimer);
       liveRecTimer = 0;
-      setLiveRec(false, "", 0, false, 0);
+      setLiveRec(false, "", 0, false, 0, false, 0);
     }
 
     function startLiveRecPoll() {
       stopLiveRecPoll();
       const tick = async () => {
         if (!workspace.classList.contains("live") || viewer.hidden) {
-          setLiveRec(false, "", 0, false, 0);
+          setLiveRec(false, "", 0, false, 0, false, 0);
           return;
         }
         try {
@@ -627,12 +636,16 @@
             liveRecordMode = body.liveRecordMode;
             paintLiveRecordSettings();
           }
+          if (Number(body.liveMotionMinPercent) > 0) motionMinPercent = Number(body.liveMotionMinPercent);
+          if (Number(body.liveMotionMinSeconds) > 0) motionMinSeconds = Number(body.liveMotionMinSeconds);
           setLiveRec(
             Boolean(body.liveRecording),
             body.liveFile || "",
             body.liveBytes || 0,
             Boolean(body.liveMotion),
             Number(body.liveMotionPercent) || 0,
+            Boolean(body.liveMotionQualified),
+            Number(body.liveMotionQualifiedSeconds) || 0,
           );
         } catch {
           /* Keep the last badge until the next tick. */
@@ -679,6 +692,8 @@
               body.liveBytes || 0,
               Boolean(body.liveMotion),
               Number(body.liveMotionPercent) || 0,
+              Boolean(body.liveMotionQualified),
+              Number(body.liveMotionQualifiedSeconds) || 0,
             );
           }
         } catch (error) {

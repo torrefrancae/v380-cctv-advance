@@ -18,6 +18,8 @@ export interface LiveRecordStatus {
   mode: LiveRecordMode;
   motion: boolean;
   motionPercent: number;
+  motionQualified: boolean;
+  motionQualifiedSeconds: number;
 }
 
 type SavedHandler = (file: string, trigger: LiveTrigger) => void;
@@ -30,7 +32,18 @@ export function setLiveSavedHandler(handler: SavedHandler | null) {
 }
 
 export function liveRecordStatus(outDir?: string): LiveRecordStatus {
-  if (!active) return { recording: false, file: "", bytes: 0, mode: "off", motion: false, motionPercent: 0 };
+  if (!active) {
+    return {
+      recording: false,
+      file: "",
+      bytes: 0,
+      mode: "off",
+      motion: false,
+      motionPercent: 0,
+      motionQualified: false,
+      motionQualifiedSeconds: 0,
+    };
+  }
   return active.status(outDir);
 }
 
@@ -149,8 +162,19 @@ export class LiveRecorder {
   status(root?: string): LiveRecordStatus {
     const full = this.partial || this.finalPath;
     const holding = this.mode === "motion" && Date.now() < this.armedUntil;
+    const qualifiedSeconds = Math.round(this.qualifiedMs / 100) / 10;
+    const motionQualified = this.mode === "motion" && this.qualifiedMs >= this.minSeconds * 1000;
     if (!full && !this.child && !holding) {
-      return { recording: false, file: "", bytes: 0, mode: this.mode, motion: false, motionPercent: this.motionPercent };
+      return {
+        recording: false,
+        file: "",
+        bytes: 0,
+        mode: this.mode,
+        motion: false,
+        motionPercent: this.motionPercent,
+        motionQualified: false,
+        motionQualifiedSeconds: qualifiedSeconds,
+      };
     }
     let bytes = 0;
     try {
@@ -168,6 +192,8 @@ export class LiveRecorder {
       mode: this.mode,
       motion: this.motionNow || holding,
       motionPercent: this.motionPercent,
+      motionQualified,
+      motionQualifiedSeconds: qualifiedSeconds,
     };
   }
 

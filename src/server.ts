@@ -365,6 +365,8 @@ const server = http.createServer(async (req, res) => {
         liveRecordMode: readLiveSettings().mode,
         liveMotion: live.motion,
         liveMotionPercent: Math.max(live.motionPercent || 0, liveMotionPercent()),
+        liveMotionQualified: live.motionQualified,
+        liveMotionQualifiedSeconds: live.motionQualifiedSeconds,
         liveMotionSensitivity: readLiveSettings().motionSensitivity,
         liveMotionMinPercent: readLiveSettings().motionMinPercent,
         liveMotionMinSeconds: readLiveSettings().motionMinSeconds,
