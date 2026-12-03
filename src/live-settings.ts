@@ -8,16 +8,18 @@ export type LiveRecordMode = "off" | "always" | "motion";
 export interface LiveSettings {
   mode: LiveRecordMode;
   motionSensitivity: number;
+  motionMinPercent: number;
+  motionMinSeconds: number;
 }
 
 function settingsFile(): string {
   return path.join(appRoot(), "runtime", "live.json");
 }
 
-function clampSensitivity(value: unknown): number {
-  const n = Math.round(Number(value));
-  if (!Number.isFinite(n)) return 100;
-  return Math.max(0, Math.min(100, n));
+function clamp(value: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n * 10) / 10));
 }
 
 function normalizeMode(value: unknown, fallbackRecord?: boolean): LiveRecordMode {
@@ -26,15 +28,28 @@ function normalizeMode(value: unknown, fallbackRecord?: boolean): LiveRecordMode
   return "motion";
 }
 
+export function defaultLiveSettings(): LiveSettings {
+  return {
+    mode: "motion",
+    /* 100 was too hot; 2 is a 98% cut and pairs with the 2% pixel floor. */
+    motionSensitivity: 2,
+    motionMinPercent: 2,
+    motionMinSeconds: 4,
+  };
+}
+
 export function readLiveSettings(): LiveSettings {
+  const defaults = defaultLiveSettings();
   try {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), "utf8")) as Partial<LiveSettings> & { record?: boolean };
     return {
       mode: normalizeMode(saved.mode, saved.record),
-      motionSensitivity: clampSensitivity(saved.motionSensitivity ?? 100),
+      motionSensitivity: clamp(saved.motionSensitivity ?? defaults.motionSensitivity, defaults.motionSensitivity, 0, 100),
+      motionMinPercent: clamp(saved.motionMinPercent ?? defaults.motionMinPercent, defaults.motionMinPercent, 0.1, 100),
+      motionMinSeconds: clamp(saved.motionMinSeconds ?? defaults.motionMinSeconds, defaults.motionMinSeconds, 1, 300),
     };
   } catch {
-    return { mode: "motion", motionSensitivity: 100 };
+    return defaults;
   }
 }
 
@@ -52,7 +67,13 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     mode,
     motionSensitivity: patch.motionSensitivity === undefined
       ? current.motionSensitivity
-      : clampSensitivity(patch.motionSensitivity),
+      : clamp(patch.motionSensitivity, current.motionSensitivity, 0, 100),
+    motionMinPercent: patch.motionMinPercent === undefined
+      ? current.motionMinPercent
+      : clamp(patch.motionMinPercent, current.motionMinPercent, 0.1, 100),
+    motionMinSeconds: patch.motionMinSeconds === undefined
+      ? current.motionMinSeconds
+      : clamp(patch.motionMinSeconds, current.motionMinSeconds, 1, 300),
   };
   const dest = settingsFile();
   fs.mkdirSync(path.dirname(dest), { recursive: true });

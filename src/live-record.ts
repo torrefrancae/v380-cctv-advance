@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ffmpegBin } from "./app-root.js";
-import { LIVE_SEGMENT_SECONDS, type LiveRecordMode } from "./live-settings.js";
+import { LIVE_SEGMENT_SECONDS, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 
 const COMMENT = "Streamed by V380 Capture";
 const MOTION_HOLD_MS = 10_000;
@@ -92,24 +92,38 @@ export class LiveRecorder {
   private armedUntil = 0;
   private motionNow = false;
   private motionPercent = 0;
+  private qualifiedMs = 0;
+  private lastQualifyAt = 0;
+  private minPercent = 2;
+  private minSeconds = 4;
   private preroll: Buffer[] = [];
   private prerollBytes = 0;
 
   constructor(private readonly outDir: string, mode: LiveRecordMode = "always") {
+    this.applyMotionRules();
     this.setMode(mode);
     active = this;
+  }
+
+  applyMotionRules() {
+    const settings = readLiveSettings();
+    this.minPercent = settings.motionMinPercent;
+    this.minSeconds = settings.motionMinSeconds;
   }
 
   setMode(mode: LiveRecordMode) {
     const next = mode === "motion" ? "motion" : mode === "off" ? "off" : "always";
     this.mode = next;
     this.trigger = next === "motion" ? "motion" : "always";
+    this.applyMotionRules();
     if (next === "motion") {
       if (this.child) this.armedUntil = Date.now() + MOTION_HOLD_MS;
     } else {
       this.armedUntil = 0;
       this.motionNow = false;
       this.motionPercent = 0;
+      this.qualifiedMs = 0;
+      this.lastQualifyAt = 0;
       this.preroll = [];
       this.prerollBytes = 0;
     }
@@ -117,10 +131,18 @@ export class LiveRecorder {
 
   noteMotion(percent = 0) {
     if (this.closed || this.mode !== "motion") return;
+    const amount = Math.max(0, Math.min(100, Number(percent) || 0));
+    this.motionPercent = amount;
+    if (amount <= this.minPercent) return;
+    const now = Date.now();
+    if (this.lastQualifyAt > 0) {
+      const gap = now - this.lastQualifyAt;
+      if (gap > 0 && gap <= 1000) this.qualifiedMs += gap;
+    }
+    this.lastQualifyAt = now;
     this.motionNow = true;
-    this.motionPercent = Math.max(0, Math.min(100, Number(percent) || 0));
     const wasRecording = Boolean(this.child);
-    this.armedUntil = Date.now() + MOTION_HOLD_MS;
+    this.armedUntil = now + MOTION_HOLD_MS;
     if (!wasRecording) this.openSegment(true);
   }
 
@@ -157,6 +179,7 @@ export class LiveRecorder {
       const now = Date.now();
       if (now >= this.armedUntil) {
         this.motionNow = false;
+        this.lastQualifyAt = 0;
         if (this.child) {
           this.rotating = this.rotating.then(() => this.closeSegment());
         }
@@ -233,8 +256,12 @@ export class LiveRecorder {
     const partial = this.partial;
     const finalPath = this.finalPath;
     const trigger = this.trigger;
+    const qualifiedMs = this.qualifiedMs;
+    const minMs = this.minSeconds * 1000;
     this.child = null;
     this.partial = "";
+    this.qualifiedMs = 0;
+    this.lastQualifyAt = 0;
     if (!child) {
       this.finalPath = "";
       return Promise.resolve();
@@ -245,13 +272,21 @@ export class LiveRecorder {
         if (done) return;
         done = true;
         try {
-          if (fs.existsSync(partial) && fs.statSync(partial).size > 4096) {
+          const keep = trigger !== "motion" || qualifiedMs >= minMs;
+          if (keep && fs.existsSync(partial) && fs.statSync(partial).size > 4096) {
             fs.renameSync(partial, finalPath);
-            writeOrigin(finalPath, "live", { trigger });
+            writeOrigin(finalPath, "live", {
+              trigger,
+              motionQualifiedSeconds: Math.round(qualifiedMs / 100) / 10,
+              motionMinSeconds: this.minSeconds,
+              motionMinPercent: this.minPercent,
+            });
             const rel = path.relative(this.outDir, finalPath).split(path.sep).join("/");
             onSaved?.(rel, trigger);
           } else {
             fs.rmSync(partial, { force: true });
+            fs.rmSync(finalPath, { force: true });
+            fs.rmSync(finalPath.replace(/\.mp4$/i, ".origin.json"), { force: true });
           }
         } catch {
           fs.rmSync(partial, { force: true });

@@ -51,9 +51,14 @@ export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
     current.recorder.setMode(settings.mode);
   }
   if (settings.mode === "motion") {
-    if (!current.motion) current.motion = new MotionDetector(settings.motionSensitivity);
-    else current.motion.setSensitivity(settings.motionSensitivity);
+    if (!current.motion) {
+      current.motion = new MotionDetector(settings.motionSensitivity, settings.motionMinPercent);
+    } else {
+      current.motion.setSensitivity(settings.motionSensitivity);
+      current.motion.setMinPercent(settings.motionMinPercent);
+    }
     current.motion.resize(MOTION_WIDTH, MOTION_HEIGHT);
+    current.recorder?.applyMotionRules();
   } else {
     current.motion = null;
   }
@@ -249,7 +254,9 @@ export async function streamLive(
     outDir: outDir || "",
     mode: settings.mode,
     recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode) : null,
-    motion: settings.mode === "motion" ? new MotionDetector(settings.motionSensitivity) : null,
+    motion: settings.mode === "motion"
+      ? new MotionDetector(settings.motionSensitivity, settings.motionMinPercent)
+      : null,
   };
   activeSession.motion?.resize(MOTION_WIDTH, MOTION_HEIGHT);
   session = activeSession;

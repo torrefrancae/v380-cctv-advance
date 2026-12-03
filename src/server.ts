@@ -366,6 +366,8 @@ const server = http.createServer(async (req, res) => {
         liveMotion: live.motion,
         liveMotionPercent: Math.max(live.motionPercent || 0, liveMotionPercent()),
         liveMotionSensitivity: readLiveSettings().motionSensitivity,
+        liveMotionMinPercent: readLiveSettings().motionMinPercent,
+        liveMotionMinSeconds: readLiveSettings().motionMinSeconds,
         liveSegmentSeconds: LIVE_SEGMENT_SECONDS,
       });
       return;
@@ -457,6 +459,8 @@ const server = http.createServer(async (req, res) => {
         enabled: settings.mode !== "off",
         mode: settings.mode,
         motionSensitivity: settings.motionSensitivity,
+        motionMinPercent: settings.motionMinPercent,
+        motionMinSeconds: settings.motionMinSeconds,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
       });
       return;
@@ -466,9 +470,17 @@ const server = http.createServer(async (req, res) => {
         enabled?: boolean;
         mode?: "off" | "always" | "motion";
         motionSensitivity?: number;
+        motionMinPercent?: number;
+        motionMinSeconds?: number;
       };
-      if (body.mode === undefined && typeof body.enabled !== "boolean" && body.motionSensitivity === undefined) {
-        throw new Error("Send mode, enabled, or motionSensitivity");
+      if (
+        body.mode === undefined
+        && typeof body.enabled !== "boolean"
+        && body.motionSensitivity === undefined
+        && body.motionMinPercent === undefined
+        && body.motionMinSeconds === undefined
+      ) {
+        throw new Error("Send mode, enabled, or a motion threshold");
       }
       const saved = writeLiveSettings(body);
       await applyLiveRecordPreference();
@@ -478,6 +490,8 @@ const server = http.createServer(async (req, res) => {
         enabled: saved.mode !== "off",
         mode: saved.mode,
         motionSensitivity: saved.motionSensitivity,
+        motionMinPercent: saved.motionMinPercent,
+        motionMinSeconds: saved.motionMinSeconds,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
         liveRecording: live.recording,
         liveFile: live.file,

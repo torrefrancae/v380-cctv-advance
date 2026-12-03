@@ -450,6 +450,16 @@
             </select>
           </div>
           <div class="field">
+            <label for="motionMinPercent">Motion minimum percent</label>
+            <p class="field-hint">Only count frames where more than this share of pixels changed. Default 2.</p>
+            <input id="motionMinPercent" name="motionMinPercent" type="number" min="0.1" max="100" step="0.1" value="2">
+          </div>
+          <div class="field">
+            <label for="motionMinSeconds">Motion minimum seconds</label>
+            <p class="field-hint">A motion clip is kept only if qualifying motion lasts at least this long. Shorter bursts are discarded. Default 4.</p>
+            <input id="motionMinSeconds" name="motionMinSeconds" type="number" min="1" max="300" step="1" value="4">
+          </div>
+          <div class="field">
             <button type="button" id="applyLiveRecord">Apply live recording</button>
           </div>
         </fieldset>
@@ -557,9 +567,13 @@
     const liveRec = document.querySelector("#live-rec");
     const liveRecText = document.querySelector("#live-rec-text");
     const liveRecordModeField = document.querySelector("#liveRecordMode");
+    const motionMinPercentField = document.querySelector("#motionMinPercent");
+    const motionMinSecondsField = document.querySelector("#motionMinSeconds");
     const applyLiveRecord = document.querySelector("#applyLiveRecord");
     let liveRecTimer = 0;
     let liveRecordMode = "motion";
+    let motionMinPercent = 2;
+    let motionMinSeconds = 4;
 
     function setLiveRec(recording, file, bytes, motion, motionPercent) {
       if (!liveRec) return;
@@ -589,6 +603,8 @@
 
     function paintLiveRecordSettings() {
       if (liveRecordModeField) liveRecordModeField.value = liveRecordMode;
+      if (motionMinPercentField) motionMinPercentField.value = String(motionMinPercent);
+      if (motionMinSecondsField) motionMinSecondsField.value = String(motionMinSeconds);
     }
 
     function stopLiveRecPoll() {
@@ -629,21 +645,33 @@
     if (applyLiveRecord) {
       applyLiveRecord.addEventListener("click", async () => {
         const next = liveRecordModeField ? liveRecordModeField.value : "motion";
+        const minPercent = Number(motionMinPercentField?.value || motionMinPercent);
+        const minSeconds = Number(motionMinSecondsField?.value || motionMinSeconds);
         applyLiveRecord.disabled = true;
         status.textContent = "Saving live recording mode...";
         try {
           const response = await fetch("/api/live/record", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ mode: next, motionSensitivity: 100 }),
+            body: JSON.stringify({
+              mode: next,
+              motionSensitivity: 2,
+              motionMinPercent: minPercent,
+              motionMinSeconds: minSeconds,
+            }),
           });
           const body = await response.json();
           if (!response.ok) throw new Error(body.error || "Could not save live recording");
           liveRecordMode = body.mode === "off" || body.mode === "always" || body.mode === "motion" ? body.mode : next;
+          if (Number(body.motionMinPercent) > 0) motionMinPercent = Number(body.motionMinPercent);
+          if (Number(body.motionMinSeconds) > 0) motionMinSeconds = Number(body.motionMinSeconds);
           paintLiveRecordSettings();
           if (liveRecordMode === "off") status.textContent = "Live recording is off. Live shows no badge.";
           else if (liveRecordMode === "always") status.textContent = "Continuous live recording is on. Live shows a Continuous badge while saving.";
-          else status.textContent = "Motion live recording is on. Live shows a Motion badge only while movement is being saved.";
+          else {
+            status.textContent = "Motion live recording keeps a clip only if more than "
+              + motionMinPercent + "% motion lasts at least " + motionMinSeconds + " seconds. Shorter bursts are discarded.";
+          }
           if (workspace.classList.contains("live")) {
             setLiveRec(
               Boolean(body.liveRecording),
@@ -2689,10 +2717,10 @@
       keepLoaded = true;
     });
     fetch("/api/live/record").then((response) => response.json()).then((body) => {
-      if (body.mode === "off" || body.mode === "always" || body.mode === "motion") {
-        liveRecordMode = body.mode;
-        paintLiveRecordSettings();
-      }
+      if (body.mode === "off" || body.mode === "always" || body.mode === "motion") liveRecordMode = body.mode;
+      if (Number(body.motionMinPercent) > 0) motionMinPercent = Number(body.motionMinPercent);
+      if (Number(body.motionMinSeconds) > 0) motionMinSeconds = Number(body.motionMinSeconds);
+      paintLiveRecordSettings();
     }).catch(() => undefined);
     loadSaved().then(() => applyRoute()).catch(() => undefined);
     renderFound();

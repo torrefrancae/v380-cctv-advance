@@ -30,7 +30,7 @@ Choose the mode in **Settings** → **Live recording**. **Motion** is the defaul
 | **Motion** (default) | **Motion** | **Motion** |
 | **Continuous** | **Continuous** | **Streamed** |
 
-Motion starts on movement and stops 10 seconds after the last movement. Continuous saves in up to 5-minute clips. The choice is stored in `runtime/live.json`.
+Motion counts only frames above the minimum percent (default **2%**). A motion clip is kept only if that qualifying motion lasts at least the minimum seconds (default **4**); shorter bursts are discarded. Recording stops 10 seconds after the last qualifying movement. Continuous saves in up to 5-minute clips. Settings stay in `runtime/live.json`.
 
 ## Install on Windows
 
