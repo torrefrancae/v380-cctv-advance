@@ -27,6 +27,7 @@ No V380 cloud login. Camera passwords stay on this PC and never enter the reposi
 - **Live view** with multi-pane layouts when the camera stacks views
 - **Live recording** in up to 5-minute clips (continuous) or motion bursts
 - **Files desk**  -  Icons or List, day/hour groups, download/delete, hide-older per day
+- **Humans desk**  -  JPEG stills captured at the moment Live detects a person (layout / maximize / close like clip preview)
 - **Tabbed Settings**  -  Camera, Storage, Recording, and Human
 
 ## Settings
@@ -63,8 +64,8 @@ The last Settings tab you used is remembered in the browser.
 - Toggle under **Settings → Human** (default **on**), score floor default **0.45**.
 - Runs only while motion is above the minimum percent.
 - Engine: **TensorFlow.js** (CPU) + **COCO-SSD** `lite_mobilenet_v2` on a downscaled live JPEG (`jpeg-js`), class `person`.
-- On a hit: clip is **kept immediately** (no minimum-seconds wait), human scanning **stops for that burst**, and motion continue/cut rules finish the file.
-- Blue **Human** badge on Live, clip preview, and Files.
+- On a hit: clip is **kept immediately** (no minimum-seconds wait), human scanning **stops for that burst**, the live JPEG is saved under `YYYY-MM-DD/humans/`, and motion continue/cut rules finish the file.
+- Blue **Human** badge on Live, clip preview, and Files. Open **Humans** beside Files to browse those detection photos.
 - Soft ~1s MP3 chime (`public/sounds/human-chime.mp3`, optional custom upload via Settings). Plays on Live human hits and when you open a human-tagged clip preview (once per burst / clip open). Use **Play sound** to review anytime.
 
 Settings live in `runtime/live.json`. Custom chimes live in `runtime/human-chime.mp3`.

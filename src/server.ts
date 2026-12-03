@@ -14,6 +14,7 @@ import { SD_SYNC_ENABLED } from "./features.js";
 import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, writeKeep } from "./keep.js";
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
 import { lastHumanDetect, warmHumanDetect } from "./human-detect.js";
+import { listHumanShots, pipeHumanShot, removeHumanShot, resolveHumanShot } from "./human-shots.js";
 import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, stopLive, streamLive } from "./live.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
@@ -298,6 +299,29 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/clips") {
       send(res, 200, { clips: listedClips(url.searchParams.get("outDir") ?? undefined) });
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/humans") {
+      send(res, 200, { shots: listHumanShots(url.searchParams.get("outDir") ?? undefined) });
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/api/human" || url.pathname === "/api/human/download")) {
+      const shot = resolveHumanShot(url.searchParams.get("outDir") ?? undefined, url.searchParams.get("file") ?? "");
+      if (!shot || !fs.existsSync(shot) || fs.statSync(shot).size < 64) {
+        send(res, 404, { error: "Human shot not found" });
+        return;
+      }
+      pipeHumanShot(req, res, shot, url.pathname.endsWith("/download"));
+      return;
+    }
+    if ((req.method === "DELETE" || req.method === "POST") && (url.pathname === "/api/human" || url.pathname === "/api/human/delete")) {
+      const outDir = url.searchParams.get("outDir") ?? undefined;
+      const file = (url.searchParams.get("file") ?? "").replaceAll("\\", "/");
+      if (!removeHumanShot(outDir, file)) {
+        send(res, 404, { error: "Human shot not found" });
+        return;
+      }
+      send(res, 200, { ok: true, file });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/cctv") {

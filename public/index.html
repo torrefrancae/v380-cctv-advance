@@ -361,6 +361,14 @@
       width: 320px; height: 180px; max-height: none; opacity: 0.01;
       pointer-events: none;
     }
+    .workspace.full.clip-layout.human #human-view.human-source {
+      position: fixed; left: 0; top: 0; z-index: 0;
+      width: 320px; height: 180px; max-height: none; opacity: 0.01;
+      pointer-events: none;
+    }
+    .workspace.watching.human:not(.full) #human-view {
+      display: block; width: 100%; max-height: min(70vh, 720px); object-fit: contain; background: #111; border-radius: 8px;
+    }
     .workspace.full.clip-layout #live-split { bottom: 72px; }
     #clip-controls { display: none; }
     .workspace.full.clip-layout #clip-controls:not([hidden]) { display: flex; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; align-items: center; gap: 10px; width: min(760px, 86%); padding: 8px 12px; border-radius: 999px; background: rgba(17, 17, 17, 0.78); }
@@ -417,6 +425,7 @@
             <div id="camera-tools" class="camera-actions">
               <button type="button" id="tool-settings" disabled>Settings</button>
               <button type="button" id="tool-files" disabled>Files</button>
+              <button type="button" id="tool-humans" disabled>Humans</button>
               <button type="button" id="tool-live" class="live" disabled>Live</button>
             </div>
             <h2 id="panel-title">Setup</h2>
@@ -671,6 +680,7 @@
         </div>
         <video id="player"></video>
         <img id="live-view" alt="" hidden>
+        <img id="human-view" alt="" hidden>
         <div id="clip-controls" hidden>
           <button type="button" id="clip-prev" class="secondary" hidden title="Older clip, Left arrow">Previous</button>
           <button type="button" id="clip-play" class="secondary">Play</button>
@@ -773,6 +783,7 @@
     let humanSoundVersion = 0;
 
     let humanToneKey = "";
+    let lastPolledHuman = false;
     let audioCtx = null;
     let humanAudio = null;
 
@@ -926,6 +937,7 @@
     function stopLiveRecPoll() {
       if (liveRecTimer) clearInterval(liveRecTimer);
       liveRecTimer = 0;
+      lastPolledHuman = false;
       setLiveRec(false, "", 0, false, 0, false, 0);
     }
 
@@ -950,6 +962,7 @@
           if (typeof body.liveHumanDetectEnabled === "boolean") humanDetectEnabled = body.liveHumanDetectEnabled;
           if (Number(body.liveHumanDetectMinScore) > 0) humanDetectMinScore = Number(body.liveHumanDetectMinScore);
           if (typeof body.liveHumanSoundEnabled === "boolean") humanSoundEnabled = body.liveHumanSoundEnabled;
+          const humanHit = Boolean(body.liveHumanDetected);
           setLiveRec(
             Boolean(body.liveRecording),
             body.liveFile || "",
@@ -958,9 +971,11 @@
             Number(body.liveMotionPercent) || 0,
             Boolean(body.liveMotionQualified),
             Number(body.liveMotionQualifiedSeconds) || 0,
-            Boolean(body.liveHumanDetected),
+            humanHit,
             Number(body.liveHumanScore) || 0,
           );
+          if (humanHit && !lastPolledHuman) loadHumans().catch(() => undefined);
+          lastPolledHuman = humanHit;
         } catch {
           /* Keep the last badge until the next tick. */
         }
@@ -1104,7 +1119,9 @@
     const panelTitle = document.querySelector("#panel-title");
     const toolSettings = document.querySelector("#tool-settings");
     const toolFiles = document.querySelector("#tool-files");
+    const toolHumans = document.querySelector("#tool-humans");
     const toolLive = document.querySelector("#tool-live");
+    const humanView = document.querySelector("#human-view");
     const saved = document.querySelector("#saved");
     const found = document.querySelector("#found");
     const scan = document.querySelector("#scan");
@@ -1125,6 +1142,9 @@
     let activeBytes = 0;
     let activePercent = null;
     let showingFiles = false;
+    let showingHumans = false;
+    let humanShots = [];
+    let humanPaint = 0;
     let recentFirst = true;
     let browse = "icons";
     let shotSize = "large";
@@ -1198,9 +1218,24 @@
       syncPauseButton();
     }
 
+    function isHumanShot(file) {
+      return /^\d{4}-\d{2}-\d{2}\/humans\/\d{6}(-\d+)?\.jpg$/i.test(String(file || "").replaceAll("\\", "/"));
+    }
+
+    function timeStampFromFile(file) {
+      const base = String(file || "").replaceAll("\\", "/").split("/").pop() || "";
+      const stem = base.replace(/\.(mp4|jpg)$/i, "");
+      const match = /^(\d{6})(?:-\d+)?$/.exec(stem);
+      return match ? match[1] : "";
+    }
+
+    function browsingDesk() {
+      return showingFiles || showingHumans;
+    }
+
     function clipTime(file) {
-      const name = file.slice(file.indexOf("/") + 1, file.lastIndexOf("."));
-      if (!/^\d{6}$/.test(name)) return "";
+      const name = timeStampFromFile(file);
+      if (!name) return "";
       const hour = Number(name.slice(0, 2));
       return (hour % 12 || 12) + ":" + name.slice(2, 4) + "-" + name.slice(4, 6);
     }
@@ -1575,9 +1610,20 @@
       clipPaint = 0;
     }
 
+    function stopHumanPaint() {
+      if (!humanPaint) return;
+      cancelAnimationFrame(humanPaint);
+      humanPaint = 0;
+    }
+
     function paintClip() {
       if (player.readyState >= 2 && player.videoWidth > 0) paintPanes(player);
       clipPaint = requestAnimationFrame(paintClip);
+    }
+
+    function paintHuman() {
+      if (humanView.complete && humanView.naturalWidth > 0) paintPanes(humanView);
+      humanPaint = requestAnimationFrame(paintHuman);
     }
 
     function startClipPaint() {
@@ -1585,24 +1631,43 @@
       clipPaint = requestAnimationFrame(paintClip);
     }
 
+    function startHumanPaint() {
+      stopHumanPaint();
+      humanPaint = requestAnimationFrame(paintHuman);
+    }
+
     function forcePaintClipFrame() {
       if (player.readyState >= 2 && player.videoWidth > 0) paintPanes(player);
     }
 
+    function forcePaintHumanFrame() {
+      if (humanView.complete && humanView.naturalWidth > 0) paintPanes(humanView);
+    }
+
     function ensureClipPlaying() {
-      if (!viewingFile || workspace.classList.contains("live")) return;
+      if (!viewingFile || workspace.classList.contains("live") || isHumanShot(viewingFile)) return;
       if (player.paused) player.play().catch(() => undefined);
       forcePaintClipFrame();
     }
 
+    function clearHumanView() {
+      stopHumanPaint();
+      humanView.removeAttribute("src");
+      humanView.classList.remove("human-source");
+      humanView.hidden = true;
+      workspace.classList.remove("human");
+    }
+
     function stopPlayer() {
       stopClipPaint();
+      clearHumanView();
       player.pause();
       player.removeAttribute("src");
       player.load();
       player.classList.remove("clip-source");
       player.controls = false;
       player.muted = true;
+      player.hidden = false;
       workspace.classList.remove("clip-layout");
       playOffset = 0;
       clipDuration = 0;
@@ -1819,6 +1884,7 @@
       liveLayouts.querySelectorAll("button[data-layout]").forEach((button) => {
         button.setAttribute("aria-pressed", button.dataset.layout === liveLayout ? "true" : "false");
       });
+      if (workspace.classList.contains("human") && viewingFile) forcePaintHumanFrame();
     }
 
     function closeSwaps() {
@@ -1860,7 +1926,7 @@
       } catch {
         /* The choice still stays in the page address. */
       }
-      rememberView(workspace.classList.contains("live") ? "live" : "clip", true);
+      rememberView(workspace.classList.contains("live") ? "live" : (isHumanShot(viewingFile) ? "human" : "clip"), true);
     }
 
     function stopLive() {
@@ -1884,6 +1950,7 @@
       player.hidden = true;
       viewer.hidden = false;
       workspace.classList.add("watching", "live");
+      workspace.classList.remove("human");
       viewerTitle.textContent = camera.name || ("Camera " + camera.id);
       viewerNote.hidden = false;
       liveCamera = camera;
@@ -1900,7 +1967,7 @@
         viewerNote.textContent = "The live picture starts when this window is visible.";
         stopLiveStream();
       }
-      if (showingFiles) renderExplorer();
+      if (browsingDesk()) renderDesk();
       applyBrowse();
       syncCameraTools();
       setFull(true);
@@ -1923,7 +1990,7 @@
 
     function paintRealClock() {
       const live = workspace.classList.contains("live") && !viewer.hidden;
-      const clip = Boolean(viewingFile) && !viewer.hidden;
+      const clip = Boolean(viewingFile) && !viewer.hidden && !isHumanShot(viewingFile);
       realClock.hidden = !(live || clip);
       if (live) {
         realClock.textContent = stampFromDate(new Date());
@@ -1988,8 +2055,15 @@
         .sort();
     }
 
+    function playableHumans() {
+      return humanShots
+        .map((shot) => shot.file.replaceAll("\\", "/"))
+        .filter((file) => isHumanShot(file))
+        .sort();
+    }
+
     function clipNeighbors() {
-      const files = playableClips();
+      const files = isHumanShot(viewingFile) ? playableHumans() : playableClips();
       const index = files.indexOf(viewingFile);
       return {
         older: index > 0 ? files[index - 1] : "",
@@ -2007,17 +2081,20 @@
       if (!viewingFile || viewer.hidden) return;
       const neighbors = clipNeighbors();
       const file = direction < 0 ? neighbors.older : neighbors.newer;
-      if (file) openViewer(file);
+      if (!file) return;
+      if (isHumanShot(file)) openHumanViewer(file);
+      else openViewer(file);
     }
 
     function syncClipControls() {
-      const on = workspace.classList.contains("full") && workspace.classList.contains("clip-layout") && Boolean(viewingFile);
+      const human = isHumanShot(viewingFile);
+      const on = workspace.classList.contains("full") && workspace.classList.contains("clip-layout") && Boolean(viewingFile) && !human;
       clipControls.hidden = !on;
-      player.controls = Boolean(viewingFile) && workspace.classList.contains("clip-layout") && !on;
+      player.controls = Boolean(viewingFile) && !human && workspace.classList.contains("clip-layout") && !on;
     }
 
     function paintTransport() {
-      if (!viewingFile) return;
+      if (!viewingFile || isHumanShot(viewingFile)) return;
       const duration = knownDuration();
       const at = playOffset + (Number.isFinite(player.currentTime) ? player.currentTime : 0);
       if (!scrubbing) {
@@ -2061,7 +2138,8 @@
 
     function showViewer(file) {
       stopLive();
-      workspace.classList.remove("live");
+      clearHumanView();
+      workspace.classList.remove("live", "human");
       workspace.classList.add("clip-layout");
       player.hidden = false;
       player.classList.add("clip-source");
@@ -2082,11 +2160,53 @@
       rememberView("clip");
     }
 
+    function showHumanViewer(file) {
+      stopLive();
+      stopClipPaint();
+      player.pause();
+      player.removeAttribute("src");
+      player.load();
+      player.classList.remove("clip-source");
+      player.hidden = true;
+      clipControls.hidden = true;
+      workspace.classList.remove("live");
+      workspace.classList.add("clip-layout", "human", "watching");
+      viewingFile = file;
+      viewer.hidden = false;
+      viewerTitle.textContent = clockLabel(file);
+      viewerNote.hidden = false;
+      liveLayouts.hidden = false;
+      setLiveLayout(liveLayout, liveFocus);
+      liveSplit.hidden = false;
+      humanView.hidden = false;
+      humanView.classList.add("human-source");
+      startHumanPaint();
+      setFull(true);
+      paintClipNav();
+      syncViewerDownload();
+      applyBrowse();
+      rememberView("human");
+    }
+
+    function humanUrl(file) {
+      return "/api/human?" + new URLSearchParams({ file, outDir: form.outDir.value || "" });
+    }
+
+    function humanDownloadUrl(file) {
+      return "/api/human/download?" + new URLSearchParams({ file, outDir: form.outDir.value || "" });
+    }
+
     function syncViewerDownload() {
       if (!viewerDownload) return;
       const ready = Boolean(viewingFile) && !removedFiles.has(viewingFile) && !workspace.classList.contains("live");
       viewerDownload.hidden = !ready;
-      const views = ready ? screenCountFor(viewingFile) : 0;
+      if (!ready) return;
+      if (isHumanShot(viewingFile)) {
+        viewerDownload.textContent = "Download";
+        viewerDownload.title = "Download this human detection photo";
+        return;
+      }
+      const views = screenCountFor(viewingFile);
       viewerDownload.textContent = views >= 2 ? "Download views" : "Download";
       viewerDownload.title = views >= 2
         ? "Download each generated view file to this computer"
@@ -2104,17 +2224,45 @@
       stopLive();
       viewer.hidden = true;
       if (viewerDownload) viewerDownload.hidden = true;
-      workspace.classList.remove("watching", "live", "full");
+      workspace.classList.remove("watching", "live", "full", "human");
       document.body.classList.remove("maximized");
       viewerFull.textContent = "Maximize";
       fetch("/api/preview/cancel", { method: "POST" }).catch(() => undefined);
       applyBrowse();
       syncCameraTools();
-      if (showingFiles) renderExplorer();
-      if (!keepUrl) rememberView(showingFiles ? "files" : "settings");
+      if (browsingDesk()) renderDesk();
+      if (!keepUrl) rememberView(showingHumans ? "humans" : (showingFiles ? "files" : "settings"));
+    }
+
+    async function openHumanViewer(file) {
+      playAbort?.abort();
+      playAbort = null;
+      stopPlayer();
+      showHumanViewer(file);
+      const token = ++playToken;
+      viewerNote.textContent = "Opening the detection photo...";
+      if (browsingDesk()) renderDesk();
+      const onReady = () => {
+        if (token !== playToken) return;
+        forcePaintHumanFrame();
+        viewerNote.hidden = true;
+      };
+      const onError = () => {
+        if (token !== playToken) return;
+        viewerNote.hidden = false;
+        viewerNote.textContent = "Could not open the photo.";
+      };
+      humanView.addEventListener("load", onReady, { once: true });
+      humanView.addEventListener("error", onError, { once: true });
+      humanView.src = humanUrl(file) + "&t=" + Date.now();
+      if (humanView.complete && humanView.naturalWidth > 0) onReady();
     }
 
     async function openViewer(file) {
+      if (isHumanShot(file)) {
+        await openHumanViewer(file);
+        return;
+      }
       playAbort?.abort();
       const abort = new AbortController();
       playAbort = abort;
@@ -2125,14 +2273,14 @@
       if (removedFiles.has(file)) {
         viewerNote.textContent = deletedAge(file);
         clipControls.hidden = true;
-        if (showingFiles) renderExplorer();
+        if (browsingDesk()) renderDesk();
         return;
       }
       const views = screenCountFor(file);
       viewerNote.textContent = views >= 2
         ? "Opening the clip. " + views + " generated views are beside it in a .screens folder. Those files show a camera mark in the corner."
         : "Opening the clip...";
-      if (showingFiles) renderExplorer();
+      if (browsingDesk()) renderDesk();
       clipDuration = clipSeconds(file);
       playOffset = 0;
       paintTransport();
@@ -2346,16 +2494,16 @@
       params.set("view", view);
       const id = Number(form.deviceId.value);
       if (id) params.set("camera", String(id));
-      if (view === "clip" && viewingFile) params.set("file", viewingFile);
-      if (view === "live" || view === "clip") {
+      if ((view === "clip" || view === "human") && viewingFile) params.set("file", viewingFile);
+      if (view === "live" || view === "clip" || view === "human") {
         params.set("layout", liveLayout);
         if (liveLayout === "focus") params.set("focus", String(liveFocus));
         if (viewOrder.some((source, index) => source !== index)) params.set("order", viewOrder.map((source) => source + 1).join("-"));
       }
-      if ((view === "live" || view === "clip") && workspace.classList.contains("full")) params.set("full", "1");
-      if ((view === "files" || view === "clip") && browse === "list") params.set("browse", "list");
-      if ((view === "files" || view === "clip") && shotSize !== "large") params.set("size", shotSize);
-      if ((view === "files" || view === "clip") && shotNudge) params.set("nudge", String(shotNudge));
+      if ((view === "live" || view === "clip" || view === "human") && workspace.classList.contains("full")) params.set("full", "1");
+      if ((view === "files" || view === "humans" || view === "clip" || view === "human") && browse === "list") params.set("browse", "list");
+      if ((view === "files" || view === "humans" || view === "clip" || view === "human") && shotSize !== "large") params.set("size", shotSize);
+      if ((view === "files" || view === "humans" || view === "clip" || view === "human") && shotNudge) params.set("nudge", String(shotNudge));
       const next = "?" + params.toString();
       if (location.search === next) return;
       if (replace) history.replaceState({ view }, "", next);
@@ -2396,6 +2544,10 @@
           showFiles();
           await loadClips();
         }
+        if (view === "humans" || view === "human") {
+          showHumans();
+          await loadHumans();
+        }
         const named = params.get("layout");
         const picked = Number(params.get("focus"));
         const routeLayout = layoutNames.includes(named) ? named : liveLayout;
@@ -2404,6 +2556,7 @@
         setLiveLayout(routeLayout, routeFocus);
         if (view === "live" && card) showLive(card.camera);
         if (view === "clip" && params.get("file")) await openViewer(params.get("file"));
+        if (view === "human" && params.get("file")) await openHumanViewer(params.get("file"));
         if (params.get("full") === "1" && !viewer.hidden) setFull(true);
       } finally {
         writingUrl = false;
@@ -2413,18 +2566,33 @@
     function showFiles() {
       if (workspace.classList.contains("live")) closeViewer(true);
       showingFiles = true;
+      showingHumans = false;
       form.hidden = true;
       explorer.hidden = false;
       panelTitle.textContent = "Files";
       applyBrowse();
       syncCameraTools();
       renderExplorer();
-      rememberView("files");
+      rememberView(viewingFile && !isHumanShot(viewingFile) ? "clip" : "files");
+    }
+
+    function showHumans() {
+      if (workspace.classList.contains("live")) closeViewer(true);
+      showingHumans = true;
+      showingFiles = false;
+      form.hidden = true;
+      explorer.hidden = false;
+      panelTitle.textContent = "Humans";
+      applyBrowse();
+      syncCameraTools();
+      renderHumansExplorer();
+      rememberView(viewingFile && isHumanShot(viewingFile) ? "human" : "humans");
     }
 
     function showForm() {
       if (workspace.classList.contains("live")) closeViewer(true);
       showingFiles = false;
+      showingHumans = false;
       form.hidden = false;
       explorer.hidden = true;
       panelTitle.textContent = "Setup";
@@ -2433,13 +2601,18 @@
       rememberView("settings");
     }
 
+    function renderDesk() {
+      if (showingHumans) renderHumansExplorer();
+      else if (showingFiles) renderExplorer();
+    }
+
     function applyBrowse() {
       explorer.classList.toggle("icons", browse === "icons");
-      document.body.classList.toggle("dense", showingFiles && !workspace.classList.contains("live"));
+      document.body.classList.toggle("dense", browsingDesk() && !workspace.classList.contains("live"));
       const base = shotSize === "small" ? 88 : shotSize === "medium" ? 132 : 198;
       explorer.style.setProperty("--shot", Math.round(base * (1 + shotNudge)) + "px");
-      browseBar.hidden = !showingFiles;
-      shotBar.hidden = !showingFiles;
+      browseBar.hidden = !browsingDesk();
+      shotBar.hidden = !browsingDesk();
       const moved = Math.round(Math.abs(shotNudge) * 100);
       shotMinus.textContent = shotNudge < 0 ? "- " + moved + "%" : "-";
       shotPlus.textContent = shotNudge > 0 ? "+ " + moved + "%" : "+";
@@ -2477,11 +2650,18 @@
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
     }
 
+    function deskViewName() {
+      if (viewingFile) return isHumanShot(viewingFile) ? "human" : "clip";
+      if (showingHumans) return "humans";
+      if (showingFiles) return "files";
+      return "settings";
+    }
+
     function chooseShotSize(size) {
       shotSize = size === "small" || size === "medium" ? size : "large";
       shotNudge = 0;
       applyBrowse();
-      if (showingFiles) rememberView(viewingFile ? "clip" : "files", true);
+      if (browsingDesk()) rememberView(deskViewName(), true);
     }
 
     function nudgeShot(step) {
@@ -2489,14 +2669,14 @@
       if (1 + next < 0.2 || 1 + next > 3) return;
       shotNudge = next;
       applyBrowse();
-      if (showingFiles) rememberView(viewingFile ? "clip" : "files", true);
+      if (browsingDesk()) rememberView(deskViewName(), true);
     }
 
     function chooseBrowse(mode) {
       browse = mode === "list" ? "list" : "icons";
       applyBrowse();
-      if (showingFiles) renderExplorer();
-      rememberView(viewingFile ? "clip" : "files", true);
+      if (browsingDesk()) renderDesk();
+      rememberView(deskViewName(), true);
     }
 
     function byRecent(a, b) {
@@ -2528,9 +2708,11 @@
     }
 
     function clipStartMs(file) {
-      const match = /^(\d{4})-(\d{2})-(\d{2})\/(\d{2})(\d{2})(\d{2})\.mp4$/.exec(file);
-      if (!match) return 0;
-      return new Date(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +match[6]).getTime();
+      const normalized = String(file || "").replaceAll("\\", "/");
+      const day = normalized.slice(0, 10);
+      const stamp = timeStampFromFile(normalized);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !stamp) return 0;
+      return new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10), +stamp.slice(0, 2), +stamp.slice(2, 4), +stamp.slice(4, 6)).getTime();
     }
 
     function dayHideCutoff(day) {
@@ -2553,12 +2735,12 @@
       if (on) dayHideCuts[day] = Date.now();
       else delete dayHideCuts[day];
       writeDayHideCuts();
-      renderExplorer();
+      renderDesk();
     }
 
     function clipHour(file) {
-      const name = file.slice(file.indexOf("/") + 1, file.lastIndexOf("."));
-      return /^\d{6}$/.test(name) ? name.slice(0, 2) : "";
+      const name = timeStampFromFile(file);
+      return name ? name.slice(0, 2) : "";
     }
 
     function hourLabel(hour) {
@@ -2598,9 +2780,10 @@
     }
 
     function clockLabel(file) {
-      const name = file.slice(file.indexOf("/") + 1, file.lastIndexOf("."));
-      if (!/^\d{6}$/.test(name)) return file.slice(0, file.indexOf("/"));
-      return file.slice(0, 10) + " " + name.slice(0, 2) + ":" + name.slice(2, 4) + ":" + name.slice(4, 6);
+      const normalized = String(file || "").replaceAll("\\", "/");
+      const name = timeStampFromFile(normalized);
+      if (!name) return normalized.slice(0, 10) || normalized;
+      return normalized.slice(0, 10) + " " + name.slice(0, 2) + ":" + name.slice(2, 4) + ":" + name.slice(4, 6);
     }
 
     function livePercent() {
@@ -2802,7 +2985,308 @@
       await Promise.all(days.map((day) => loadCctvDay(day)));
       if (showingFiles) renderExplorer();
       paintClipNav();
-      if (viewingFile) void showMotionFor(viewingFile);
+      if (viewingFile && !isHumanShot(viewingFile)) void showMotionFor(viewingFile);
+    }
+
+    function humanMeta(file) {
+      return humanShots.find((shot) => shot.file.replaceAll("\\", "/") === file) || null;
+    }
+
+    function humanScoreLabel(file) {
+      const score = Number(humanMeta(file)?.score) || 0;
+      return score > 0 ? Math.round(score * 100) + "%" : "";
+    }
+
+    function humanButton(file) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "text thumb";
+      button.setAttribute("aria-label", clockLabel(file));
+      const img = document.createElement("img");
+      img.className = "shot";
+      img.alt = "";
+      img.dataset.src = humanUrl(file);
+      button.append(img);
+      thumbObserver.observe(img);
+      const time = document.createElement("span");
+      time.className = "shot-time";
+      time.textContent = clipTime(file);
+      button.append(time);
+      const marks = document.createElement("span");
+      marks.className = "shot-marks";
+      const mark = document.createElement("span");
+      mark.className = "shot-human";
+      const score = humanScoreLabel(file);
+      mark.title = "Human detection photo" + (score ? (" · " + score) : "");
+      mark.setAttribute("aria-label", "Human detected");
+      mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
+      marks.append(mark);
+      if (score) {
+        const length = document.createElement("span");
+        length.className = "shot-length";
+        length.textContent = score;
+        button.append(length);
+      }
+      button.append(marks);
+      button.addEventListener("click", () => openHumanViewer(file));
+      return button;
+    }
+
+    function humanTile(file) {
+      const tile = document.createElement("div");
+      tile.className = "file" + (file === viewingFile ? " playing" : "");
+      tile.dataset.file = file;
+      const wrap = document.createElement("div");
+      wrap.className = "thumb-wrap";
+      wrap.append(humanButton(file));
+      const actions = document.createElement("div");
+      actions.className = "shot-actions";
+      const save = document.createElement("button");
+      save.type = "button";
+      save.title = "Download";
+      save.setAttribute("aria-label", "Download");
+      save.append(icon("M12 3v10m0 0l-4-4m4 4l4-4M5 21h14"));
+      save.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        downloadHuman(file);
+      });
+      const drop = document.createElement("button");
+      drop.type = "button";
+      drop.className = "delete";
+      drop.title = "Delete";
+      drop.setAttribute("aria-label", "Delete");
+      drop.append(icon("M4 7h16M9 7V5h6v2m-8 0l1 14h8l1-14"));
+      drop.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        deleteHuman(file);
+      });
+      actions.append(save, drop);
+      wrap.append(actions);
+      tile.append(wrap);
+      return tile;
+    }
+
+    function humanRow(file) {
+      const row = document.createElement("div");
+      row.className = "file" + (file === viewingFile ? " playing" : "");
+      row.dataset.file = file;
+      const name = document.createElement("div");
+      name.className = "fold";
+      name.append(humanButton(file));
+      const whenCell = document.createElement("span");
+      whenCell.className = "when";
+      whenCell.textContent = clockLabel(file);
+      const remark = document.createElement("span");
+      remark.className = "remark";
+      const score = humanScoreLabel(file);
+      remark.textContent = score ? ("Score " + score) : "Human detection";
+      const progress = document.createElement("span");
+      const actions = document.createElement("span");
+      const save = document.createElement("button");
+      save.type = "button";
+      save.className = "secondary reveal";
+      save.textContent = "Download";
+      save.addEventListener("click", (event) => {
+        event.stopPropagation();
+        downloadHuman(file);
+      });
+      const drop = document.createElement("button");
+      drop.type = "button";
+      drop.className = "secondary reveal";
+      drop.textContent = "Delete";
+      drop.addEventListener("click", (event) => {
+        event.stopPropagation();
+        deleteHuman(file);
+      });
+      actions.append(save, drop);
+      row.append(name, whenCell, progress, remark, actions);
+      return row;
+    }
+
+    function appendHumanHours(parent, files) {
+      const buckets = new Map();
+      for (const file of files) {
+        const hour = clipHour(file) || "other";
+        if (!buckets.has(hour)) buckets.set(hour, []);
+        buckets.get(hour).push(file);
+      }
+      const hours = [...buckets.keys()].sort((a, b) => (a === "other" ? 1 : b === "other" ? -1 : byRecent(a, b)));
+      const stack = document.createElement("div");
+      stack.className = "hours";
+      hours.forEach((hour, index) => {
+        const band = document.createElement("div");
+        band.className = "hour" + (index % 2 ? " hour-alt" : "");
+        const label = document.createElement("div");
+        label.className = "hour-head";
+        label.textContent = hour === "other" ? "Other" : hourLabel(hour);
+        band.append(label);
+        const group = buckets.get(hour);
+        if (browse === "icons") {
+          const tiles = document.createElement("div");
+          tiles.className = "tiles";
+          for (const file of group) tiles.append(humanTile(file));
+          band.append(tiles);
+        } else {
+          for (const file of group) band.append(humanRow(file));
+        }
+        stack.append(band);
+      });
+      parent.append(stack);
+    }
+
+    function renderHumansExplorer() {
+      const groups = new Map();
+      for (const shot of humanShots) {
+        const file = shot.file.replaceAll("\\", "/");
+        const day = file.slice(0, 10);
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day).push(file);
+      }
+      explorer.replaceChildren();
+      const days = [...groups.keys()].sort(byRecent);
+      if (!days.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "Human detection photos appear here when Live finds a person during motion recording.";
+        explorer.append(empty);
+        return;
+      }
+      const newest = days.slice().sort().at(-1);
+      const chosen = openDay === null || (openDay !== "" && !days.includes(openDay)) ? newest : openDay;
+      const headRow = document.createElement("div");
+      headRow.className = "cols";
+      const nameHead = document.createElement("span");
+      nameHead.textContent = "Photo";
+      const whenHead = document.createElement("button");
+      whenHead.type = "button";
+      whenHead.className = "text";
+      whenHead.textContent = recentFirst ? "Date and time ↓" : "Date and time ↑";
+      whenHead.addEventListener("click", () => {
+        recentFirst = !recentFirst;
+        applyBrowse();
+        renderHumansExplorer();
+      });
+      headRow.append(nameHead, whenHead, document.createElement("span"), document.createElement("span"), document.createElement("span"));
+      if (browse !== "icons") explorer.append(headRow);
+      for (const day of days) {
+        const files = groups.get(day).slice().sort(byRecent);
+        const shown = visibleDayFiles(files);
+        const hiddenCount = files.length - shown.length;
+        const hiding = dayHideCutoff(day) > 0;
+        const open = day === chosen;
+        const block = document.createElement("div");
+        block.className = "day";
+        const head = document.createElement("div");
+        head.className = "day-head";
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "text fold";
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        const mark = document.createElement("span");
+        mark.className = "mark";
+        mark.textContent = open ? "▾" : "▸";
+        const title = document.createElement("span");
+        title.textContent = hiddenCount
+          ? day + " (" + shown.length + " shown, " + hiddenCount + " hidden)"
+          : day + " (" + shown.length + ")";
+        toggle.append(mark, title);
+        toggle.addEventListener("click", () => {
+          openDay = open ? "" : day;
+          renderHumansExplorer();
+        });
+        const when = document.createElement("span");
+        when.className = "when";
+        when.textContent = day;
+        head.append(toggle, when, document.createElement("span"), document.createElement("span"));
+        const actions = document.createElement("div");
+        actions.className = "day-actions";
+        const hide = document.createElement("button");
+        hide.type = "button";
+        hide.className = "secondary day-hide";
+        hide.setAttribute("aria-pressed", hiding ? "true" : "false");
+        hide.textContent = hiding ? "Show older" : "Hide older";
+        hide.title = hiding
+          ? "Show the photos that were hidden for this day."
+          : "Hide photos for this day up to now. Newer shots after this stay visible.";
+        hide.addEventListener("click", (event) => {
+          event.stopPropagation();
+          setDayHide(day, !hiding);
+        });
+        const reveal = document.createElement("button");
+        reveal.type = "button";
+        reveal.className = "secondary reveal";
+        reveal.textContent = "Show in Explorer";
+        reveal.addEventListener("click", () => revealDay(day));
+        actions.append(hide, reveal);
+        head.append(actions);
+        block.append(head);
+        if (open) appendHumanHours(block, shown);
+        explorer.append(block);
+      }
+    }
+
+    function downloadHuman(file) {
+      if (!file) return;
+      const link = document.createElement("a");
+      link.href = humanDownloadUrl(file);
+      link.download = String(file).split("/").pop() || "human.jpg";
+      link.rel = "noopener";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
+
+    async function deleteHuman(file) {
+      if (!file) return;
+      const label = clockLabel(file);
+      const ask = document.createElement("div");
+      ask.className = "delete-ask";
+      ask.innerHTML = "<p>Delete <strong></strong> from this computer?</p><div class=\"actions\"></div>";
+      ask.querySelector("strong").textContent = label;
+      const actions = ask.querySelector(".actions");
+      const no = document.createElement("button");
+      no.type = "button";
+      no.className = "secondary";
+      no.textContent = "Cancel";
+      const yes = document.createElement("button");
+      yes.type = "button";
+      yes.textContent = "Delete";
+      actions.append(no, yes);
+      document.body.append(ask);
+      const closed = await new Promise((resolve) => {
+        const finish = (ok) => {
+          ask.remove();
+          resolve(ok);
+        };
+        no.addEventListener("click", () => finish(false));
+        yes.addEventListener("click", () => finish(true));
+      });
+      if (!closed) return;
+      try {
+        const response = await fetch("/api/human/delete?" + new URLSearchParams({
+          file,
+          outDir: form.outDir.value || "",
+        }), { method: "POST", cache: "no-store" });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          setNote(body.error || "Could not delete the photo.");
+          return;
+        }
+        if (viewingFile === file) closeViewer(true);
+        setNote("Deleted " + label + ".");
+        await loadHumans();
+      } catch (error) {
+        setNote(error instanceof Error ? error.message : "Could not delete the photo.");
+      }
+    }
+
+    async function loadHumans() {
+      const response = await fetch("/api/humans?" + new URLSearchParams({ outDir: form.outDir.value }));
+      const body = await response.json();
+      humanShots = body.shots || [];
+      if (showingHumans) renderHumansExplorer();
     }
 
     function payload() {
@@ -2864,10 +3348,12 @@
       const ready = Boolean(card);
       toolSettings.disabled = !Number(form.deviceId.value);
       toolFiles.disabled = !ready;
+      toolHumans.disabled = !ready;
       toolLive.disabled = !ready;
       const live = workspace.classList.contains("live");
-      toolSettings.setAttribute("aria-pressed", !live && form.hidden === false && !showingFiles ? "true" : "false");
+      toolSettings.setAttribute("aria-pressed", !live && form.hidden === false && !browsingDesk() ? "true" : "false");
       toolFiles.setAttribute("aria-pressed", showingFiles && !live ? "true" : "false");
+      toolHumans.setAttribute("aria-pressed", showingHumans && !live ? "true" : "false");
       toolLive.setAttribute("aria-pressed", live ? "true" : "false");
     }
 
@@ -3254,13 +3740,19 @@
     viewerClose.addEventListener("click", () => closeViewer());
     viewerDownload?.addEventListener("click", () => {
       if (!viewingFile) return;
+      if (isHumanShot(viewingFile)) {
+        downloadHuman(viewingFile);
+        return;
+      }
       if (screenCountFor(viewingFile) >= 2) downloadClipViews(viewingFile);
       else downloadClip(viewingFile);
     });
     viewerFull.addEventListener("click", () => {
       const on = !workspace.classList.contains("full");
       setFull(on);
-      const view = !viewer.hidden && workspace.classList.contains("live") ? "live" : (viewingFile ? "clip" : (showingFiles ? "files" : "settings"));
+      const view = !viewer.hidden && workspace.classList.contains("live")
+        ? "live"
+        : (viewingFile ? (isHumanShot(viewingFile) ? "human" : "clip") : deskViewName());
       rememberView(view);
     });
 
@@ -3291,7 +3783,7 @@
       if (!sort) return;
       recentFirst = sort.dataset.sort === "newest";
       applyBrowse();
-      if (showingFiles) renderExplorer();
+      if (browsingDesk()) renderDesk();
       closeToolMenus();
     });
 
@@ -3307,6 +3799,13 @@
       showFiles();
       loadClips();
     });
+    toolHumans.addEventListener("click", () => {
+      const card = selectedSaved();
+      if (!card) return;
+      selectCamera(card.camera, card);
+      showHumans();
+      loadHumans();
+    });
     toolLive.addEventListener("click", () => {
       const card = selectedSaved();
       if (!card) return;
@@ -3316,6 +3815,7 @@
     for (const [button, label, path] of [
       [toolSettings, "Settings", "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM4 12h2M18 12h2M12 4v2M12 18v2"],
       [toolFiles, "Files", "M4 4h6l2 2h8v14H4z"],
+      [toolHumans, "Humans", "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
       [toolLive, "Live", "M15 10l5-3v10l-5-3zM4 7h9v10H4z"]
     ]) {
       button.prepend(icon(path));
@@ -3381,6 +3881,7 @@
       resuming = false;
       if (body.type === "live-saved") {
         loadClips().catch(() => undefined);
+        loadHumans().catch(() => undefined);
         if (workspace.classList.contains("live")) {
           const motion = body.trigger === "motion";
           viewerNote.hidden = false;

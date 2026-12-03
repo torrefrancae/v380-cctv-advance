@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import type { ServerResponse } from "node:http";
 import { ffmpegBin } from "./app-root.js";
 import { detectHumanInJpeg, lastHumanDetect, warmHumanDetect } from "./human-detect.js";
+import { saveHumanShot } from "./human-shots.js";
 import { LiveRecorder } from "./live-record.js";
 import { isLiveRecordEnabled, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 import { MotionDetector } from "./motion.js";
@@ -243,6 +244,8 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
     if (!result.found || hub !== active) return;
     if (activeSession.recorder?.humanConfirmed()) return;
     activeSession.recorder?.confirmHuman(result.score);
+    const outDir = active.outDir || activeSession.outDir;
+    if (outDir) saveHumanShot(outDir, jpeg, result.score);
   });
 }
 
