@@ -341,8 +341,9 @@
     #clip-controls { display: none; }
     .workspace.full.clip-layout #clip-controls:not([hidden]) { display: flex; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; align-items: center; gap: 10px; width: min(760px, 86%); padding: 8px 12px; border-radius: 999px; background: rgba(17, 17, 17, 0.78); }
     #clip-play, #clip-prev, #clip-next { min-width: 64px; }
-    #clip-at, #clip-end { min-width: 92px; color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
-    #clip-end { text-align: right; }
+    #clip-at, #clip-end { color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    #clip-at { min-width: 96px; }
+    #clip-end { min-width: 88px; text-align: right; }
     #clip-range { flex: 1; min-width: 0; accent-color: #fff; }
     .workspace.watching.live.full #live-view.live-source { position: fixed; left: -10000px; top: 0; width: 640px; height: auto; flex: none; max-height: none; }
     .workspace.full #live-split { position: absolute; left: 8px; right: 8px; top: 8px; bottom: 64px; height: auto; min-height: 0; }
@@ -682,14 +683,71 @@
     let humanDetectEnabled = true;
     let humanDetectMinScore = 0.45;
 
+    let humanToneKey = "";
+    let audioCtx = null;
+
+    function unlockAudio() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") void audioCtx.resume();
+      } catch {
+        /* Browsers can block audio until a gesture. */
+      }
+    }
+
+    /* Soft two-note chime (~1.4s) — calm notice, not an alarm. */
+    function playHumanChime() {
+      try {
+        unlockAudio();
+        if (!audioCtx) return;
+        const ctx = audioCtx;
+        const now = ctx.currentTime;
+        const master = ctx.createGain();
+        master.gain.setValueAtTime(0.0001, now);
+        master.gain.exponentialRampToValueAtTime(0.12, now + 0.04);
+        master.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+        master.connect(ctx.destination);
+        const notes = [
+          { freq: 523.25, at: 0, dur: 0.9 },
+          { freq: 659.25, at: 0.22, dur: 1.0 },
+        ];
+        for (const note of notes) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(note.freq, now + note.at);
+          gain.gain.setValueAtTime(0.0001, now + note.at);
+          gain.gain.exponentialRampToValueAtTime(0.55, now + note.at + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + note.at + note.dur);
+          osc.connect(gain);
+          gain.connect(master);
+          osc.start(now + note.at);
+          osc.stop(now + note.at + note.dur + 0.05);
+        }
+      } catch {
+        /* Ignore if audio is unavailable. */
+      }
+    }
+
     function setHumanBadge(show, score) {
       if (!liveHuman) return;
-      liveHuman.hidden = !show;
-      if (show) {
+      const on = Boolean(show);
+      const liveView = workspace.classList.contains("live") && !viewer.hidden;
+      const preview = !liveView && Boolean(viewingFile) && !viewer.hidden;
+      const shouldTone = on && (liveView || preview);
+      const key = shouldTone
+        ? (liveView ? "live" : ("clip:" + viewingFile))
+        : "";
+      if (shouldTone && key !== humanToneKey) playHumanChime();
+      humanToneKey = key;
+      liveHuman.hidden = !on;
+      if (on) {
         const pct = Math.round((Number(score) || 0) * 100);
         liveHuman.title = pct > 0 ? ("Human detected · " + pct + "%") : "Human detected";
       }
     }
+
+    document.addEventListener("pointerdown", unlockAudio, { once: false, passive: true });
 
     function setLiveRec(recording, file, bytes, motion, motionPercent, motionQualified, qualifiedSeconds, humanDetected, humanScore) {
       if (!liveRec) return;
@@ -1385,8 +1443,8 @@
       scrubbing = false;
       clipControls.hidden = true;
       clipPlay.textContent = "Play";
-      clipAt.textContent = "0:00";
-      clipEnd.textContent = "0:00";
+      clipAt.textContent = "0:00:00 AM";
+      clipEnd.textContent = "00:00 / 00:00";
       clipRange.value = "0";
       clipRange.max = "0";
     }
@@ -1734,6 +1792,23 @@
       return (hour % 12 || 12) + ":" + pad(at.getMinutes()) + ":" + pad(at.getSeconds()) + " " + suffix;
     }
 
+    /* Relative clip time from the start of the file (always zero-padded). */
+    function relativeStamp(seconds) {
+      const total = Math.max(0, Math.round(Number(seconds) || 0));
+      const pad = (value) => String(value).padStart(2, "0");
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      const secs = total % 60;
+      if (hours) return pad(hours) + ":" + pad(minutes) + ":" + pad(secs);
+      return pad(minutes) + ":" + pad(secs);
+    }
+
+    function relativePair(at, duration) {
+      const now = relativeStamp(at);
+      if (!(duration > 0)) return now;
+      return now + " / " + relativeStamp(duration);
+    }
+
     function knownDuration() {
       if (clipDuration > 0) return clipDuration;
       if (Number.isFinite(player.duration) && player.duration > 0) return playOffset + player.duration;
@@ -1783,8 +1858,9 @@
         clipRange.max = String(duration || 0);
         clipRange.value = String(Math.min(duration || at, Math.max(0, at)));
       }
-      clipAt.textContent = playStamp(viewingFile, scrubbing ? Number(clipRange.value) : at);
-      clipEnd.textContent = duration ? playStamp(viewingFile, duration) : playStamp(viewingFile, 0);
+      const pos = scrubbing ? Number(clipRange.value) : at;
+      clipAt.textContent = playStamp(viewingFile, pos);
+      clipEnd.textContent = relativePair(pos, duration);
       clipPlay.textContent = player.paused ? "Play" : "Pause";
       paintRealClock();
       paintClipMotionBadge();
@@ -2956,7 +3032,9 @@
     });
     clipRange.addEventListener("input", () => {
       scrubbing = true;
-      clipAt.textContent = playStamp(viewingFile, Number(clipRange.value));
+      const pos = Number(clipRange.value);
+      clipAt.textContent = playStamp(viewingFile, pos);
+      clipEnd.textContent = relativePair(pos, knownDuration());
     });
     clipRange.addEventListener("change", () => {
       scrubbing = false;

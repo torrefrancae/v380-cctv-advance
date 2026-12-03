@@ -160,9 +160,15 @@ export class LiveRecorder {
     this.holdPercent = settings.motionHoldPercent;
   }
 
+  /** True after a person hit on the current burst — skip further human scans. */
+  humanConfirmed(): boolean {
+    return this.humanKeep;
+  }
+
   /** Person found on a motion frame — keep the clip and qualify immediately. */
   confirmHuman(score = 0) {
     if (this.closed || this.mode !== "motion") return;
+    if (this.humanKeep) return;
     const amount = Math.max(0, Math.min(1, Number(score) || 0));
     this.humanHit = true;
     this.humanScore = Math.round(amount * 1000) / 1000;

@@ -235,11 +235,13 @@ function attachViewPublisher(child: ChildProcess, active: LiveHub) {
 function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motionPercent: number) {
   const settings = readLiveSettings();
   if (!settings.humanDetectEnabled || activeSession.mode !== "motion") return;
+  if (activeSession.recorder?.humanConfirmed()) return;
   if (motionPercent <= settings.motionMinPercent) return;
   const jpeg = active.lastJpeg;
   if (!jpeg?.length) return;
   void detectHumanInJpeg(jpeg).then((result) => {
     if (!result.found || hub !== active) return;
+    if (activeSession.recorder?.humanConfirmed()) return;
     activeSession.recorder?.confirmHuman(result.score);
   });
 }
