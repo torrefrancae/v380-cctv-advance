@@ -119,7 +119,7 @@ async function processClip(
     if (!result.found) continue;
     const at = new Date(start.getTime() + t * 1000);
     const saved = saveHumanShot(outDir, jpeg, result.score, at);
-    if (saved) shots.push(`${saved} @${t}s score=${result.score}`);
+    if (saved) shots.push(`${saved.file} @${t}s score=${result.score}`);
   }
   return { file: `${day}/${name}`, shots, checked };
 }

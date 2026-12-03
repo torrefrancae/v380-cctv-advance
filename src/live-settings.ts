@@ -14,6 +14,8 @@ export interface LiveSettings {
   motionHoldPercent: number;
   humanDetectEnabled: boolean;
   humanDetectMinScore: number;
+  /** Seconds between person scans while a motion burst is open. */
+  humanDetectIntervalSeconds: number;
   humanSoundEnabled: boolean;
 }
 
@@ -44,6 +46,7 @@ export function defaultLiveSettings(): LiveSettings {
     motionHoldPercent: 0.5,
     humanDetectEnabled: true,
     humanDetectMinScore: 0.45,
+    humanDetectIntervalSeconds: 10,
     humanSoundEnabled: true,
   };
 }
@@ -67,6 +70,12 @@ export function readLiveSettings(): LiveSettings {
         defaults.humanDetectMinScore,
         0.1,
         0.95,
+      ),
+      humanDetectIntervalSeconds: clamp(
+        saved.humanDetectIntervalSeconds ?? defaults.humanDetectIntervalSeconds,
+        defaults.humanDetectIntervalSeconds,
+        3,
+        120,
       ),
       humanSoundEnabled: typeof saved.humanSoundEnabled === "boolean"
         ? saved.humanSoundEnabled
@@ -110,6 +119,9 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     humanDetectMinScore: patch.humanDetectMinScore === undefined
       ? current.humanDetectMinScore
       : clamp(patch.humanDetectMinScore, current.humanDetectMinScore, 0.1, 0.95),
+    humanDetectIntervalSeconds: patch.humanDetectIntervalSeconds === undefined
+      ? current.humanDetectIntervalSeconds
+      : clamp(patch.humanDetectIntervalSeconds, current.humanDetectIntervalSeconds, 3, 120),
     humanSoundEnabled: typeof patch.humanSoundEnabled === "boolean"
       ? patch.humanSoundEnabled
       : current.humanSoundEnabled,

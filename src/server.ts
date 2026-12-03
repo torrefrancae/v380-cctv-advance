@@ -436,6 +436,7 @@ const server = http.createServer(async (req, res) => {
         liveMotionHoldPercent: readLiveSettings().motionHoldPercent,
         liveHumanDetectEnabled: readLiveSettings().humanDetectEnabled,
         liveHumanDetectMinScore: readLiveSettings().humanDetectMinScore,
+        liveHumanDetectIntervalSeconds: readLiveSettings().humanDetectIntervalSeconds,
         liveHumanSoundEnabled: readLiveSettings().humanSoundEnabled,
         liveHumanDetected: live.humanDetected || liveHumanDetect().found,
         liveHumanScore: Math.max(live.humanScore || 0, liveHumanDetect().score || 0),
@@ -541,6 +542,7 @@ const server = http.createServer(async (req, res) => {
         motionHoldPercent: settings.motionHoldPercent,
         humanDetectEnabled: settings.humanDetectEnabled,
         humanDetectMinScore: settings.humanDetectMinScore,
+        humanDetectIntervalSeconds: settings.humanDetectIntervalSeconds,
         humanSoundEnabled: settings.humanSoundEnabled,
         humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
@@ -587,6 +589,7 @@ const server = http.createServer(async (req, res) => {
         motionHoldPercent?: number;
         humanDetectEnabled?: boolean;
         humanDetectMinScore?: number;
+        humanDetectIntervalSeconds?: number;
         humanSoundEnabled?: boolean;
       };
       if (
@@ -599,6 +602,7 @@ const server = http.createServer(async (req, res) => {
         && body.motionHoldPercent === undefined
         && body.humanDetectEnabled === undefined
         && body.humanDetectMinScore === undefined
+        && body.humanDetectIntervalSeconds === undefined
         && body.humanSoundEnabled === undefined
       ) {
         throw new Error("Send mode, enabled, or a motion threshold");
@@ -618,6 +622,7 @@ const server = http.createServer(async (req, res) => {
         motionHoldPercent: saved.motionHoldPercent,
         humanDetectEnabled: saved.humanDetectEnabled,
         humanDetectMinScore: saved.humanDetectMinScore,
+        humanDetectIntervalSeconds: saved.humanDetectIntervalSeconds,
         humanSoundEnabled: saved.humanSoundEnabled,
         humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,

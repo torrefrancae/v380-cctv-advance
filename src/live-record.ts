@@ -145,6 +145,9 @@ export class LiveRecorder {
   private humanHit = false;
   private humanScore = 0;
   private humanKeep = false;
+  /** Relative group folder for stills in this burst, e.g. 2026-12-04/humans/002200 */
+  private humanGroupRel: string | null = null;
+  private lastHumanScanAt = 0;
 
   constructor(private readonly outDir: string, mode: LiveRecordMode = "always") {
     this.applyMotionRules();
@@ -160,15 +163,35 @@ export class LiveRecorder {
     this.holdPercent = settings.motionHoldPercent;
   }
 
-  /** True after a person hit on the current burst — skip further human scans. */
+  /** True after a person hit on the current burst — clip is kept. */
   humanConfirmed(): boolean {
     return this.humanKeep;
+  }
+
+  humanGroup(): string | null {
+    return this.humanGroupRel;
+  }
+
+  setHumanGroup(group: string | null) {
+    this.humanGroupRel = group;
+  }
+
+  /** Rate-limit person scans for this burst (interval seconds). */
+  takeHumanScanSlot(intervalSeconds: number): boolean {
+    const gap = Math.max(1, Number(intervalSeconds) || 10) * 1000;
+    const now = Date.now();
+    if (this.lastHumanScanAt > 0 && now - this.lastHumanScanAt < gap) return false;
+    this.lastHumanScanAt = now;
+    return true;
   }
 
   /** Person found on a motion frame — keep the clip and qualify immediately. */
   confirmHuman(score = 0) {
     if (this.closed || this.mode !== "motion") return;
-    if (this.humanKeep) return;
+    if (this.humanKeep) {
+      this.humanScore = Math.max(this.humanScore, Math.round(Math.max(0, Math.min(1, Number(score) || 0)) * 1000) / 1000);
+      return;
+    }
     const amount = Math.max(0, Math.min(1, Number(score) || 0));
     this.humanHit = true;
     this.humanScore = Math.round(amount * 1000) / 1000;
@@ -196,6 +219,8 @@ export class LiveRecorder {
       this.humanHit = false;
       this.humanScore = 0;
       this.humanKeep = false;
+      this.humanGroupRel = null;
+      this.lastHumanScanAt = 0;
       this.preroll = [];
       this.prerollBytes = 0;
     }
@@ -391,6 +416,8 @@ export class LiveRecorder {
     this.humanHit = false;
     this.humanScore = 0;
     this.humanKeep = false;
+    this.humanGroupRel = null;
+    this.lastHumanScanAt = 0;
     this.clipId = "";
     this.graph = [];
     this.lastGraphAt = 0;

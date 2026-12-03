@@ -369,6 +369,22 @@
     .workspace.watching.human:not(.full) #human-view {
       display: block; width: 100%; max-height: min(70vh, 720px); object-fit: contain; background: #111; border-radius: 8px;
     }
+    #human-strip {
+      display: none; gap: 8px; align-items: center; overflow-x: auto; overflow-y: hidden;
+      padding: 8px 10px; margin-top: 8px; border-radius: 10px; background: rgba(17, 17, 17, 0.78);
+    }
+    #human-strip:not([hidden]) { display: flex; }
+    .workspace.full.human #human-strip:not([hidden]) {
+      position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 8;
+      width: min(860px, 90%); margin: 0;
+    }
+    #human-strip button {
+      flex: 0 0 auto; width: 88px; padding: 0; border: 2px solid transparent; border-radius: 6px;
+      background: #111; cursor: pointer; overflow: hidden;
+    }
+    #human-strip button img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+    #human-strip button[aria-current="true"] { border-color: var(--accent); }
+    .workspace.full.clip-layout.human #live-split { bottom: 110px; }
     .workspace.full.clip-layout #live-split { bottom: 72px; }
     #clip-controls { display: none; }
     .workspace.full.clip-layout #clip-controls:not([hidden]) { display: flex; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; align-items: center; gap: 10px; width: min(760px, 86%); padding: 8px 12px; border-radius: 999px; background: rgba(17, 17, 17, 0.78); }
@@ -617,6 +633,11 @@
               <p class="field-hint">Minimum person confidence from 0.1 to 0.95. Default 0.45. Lower catches more; higher is stricter.</p>
               <input id="humanDetectMinScore" name="humanDetectMinScore" type="number" min="0.1" max="0.95" step="0.05" value="0.45">
             </div>
+            <div class="field">
+              <label for="humanDetectIntervalSeconds">Rescan seconds</label>
+              <p class="field-hint">While a motion burst is open, run another person check this often. Each hit adds a still under the same Humans thumbnail. Default 10.</p>
+              <input id="humanDetectIntervalSeconds" name="humanDetectIntervalSeconds" type="number" min="3" max="120" step="1" value="10">
+            </div>
           </fieldset>
           <fieldset class="group">
             <legend>Human sound</legend>
@@ -681,6 +702,7 @@
         <video id="player"></video>
         <img id="live-view" alt="" hidden>
         <img id="human-view" alt="" hidden>
+        <div id="human-strip" hidden></div>
         <div id="clip-controls" hidden>
           <button type="button" id="clip-prev" class="secondary" hidden title="Older clip, Left arrow">Previous</button>
           <button type="button" id="clip-play" class="secondary">Play</button>
@@ -760,7 +782,9 @@
     const motionHoldPercentField = document.querySelector("#motionHoldPercent");
     const humanDetectEnabledField = document.querySelector("#humanDetectEnabled");
     const humanDetectMinScoreField = document.querySelector("#humanDetectMinScore");
+    const humanDetectIntervalSecondsField = document.querySelector("#humanDetectIntervalSeconds");
     const humanSoundEnabledField = document.querySelector("#humanSoundEnabled");
+    const humanStrip = document.querySelector("#human-strip");
     const humanSoundHint = document.querySelector("#humanSoundHint");
     const humanSoundFile = document.querySelector("#humanSoundFile");
     const playHumanSoundBtn = document.querySelector("#playHumanSound");
@@ -778,7 +802,9 @@
     let motionHoldPercent = 0.5;
     let humanDetectEnabled = true;
     let humanDetectMinScore = 0.45;
+    let humanDetectIntervalSeconds = 10;
     let humanSoundEnabled = true;
+    let viewingHumanFrames = [];
     let humanSoundCustom = false;
     let humanSoundVersion = 0;
 
@@ -930,6 +956,7 @@
       if (motionHoldPercentField) motionHoldPercentField.value = String(motionHoldPercent);
       if (humanDetectEnabledField) humanDetectEnabledField.value = humanDetectEnabled ? "on" : "off";
       if (humanDetectMinScoreField) humanDetectMinScoreField.value = String(humanDetectMinScore);
+      if (humanDetectIntervalSecondsField) humanDetectIntervalSecondsField.value = String(humanDetectIntervalSeconds);
       if (humanSoundEnabledField) humanSoundEnabledField.value = humanSoundEnabled ? "on" : "off";
       paintHumanSoundHint();
     }
@@ -961,6 +988,7 @@
           if (Number(body.liveMotionHoldPercent) > 0) motionHoldPercent = Number(body.liveMotionHoldPercent);
           if (typeof body.liveHumanDetectEnabled === "boolean") humanDetectEnabled = body.liveHumanDetectEnabled;
           if (Number(body.liveHumanDetectMinScore) > 0) humanDetectMinScore = Number(body.liveHumanDetectMinScore);
+          if (Number(body.liveHumanDetectIntervalSeconds) > 0) humanDetectIntervalSeconds = Number(body.liveHumanDetectIntervalSeconds);
           if (typeof body.liveHumanSoundEnabled === "boolean") humanSoundEnabled = body.liveHumanSoundEnabled;
           const humanHit = Boolean(body.liveHumanDetected);
           setLiveRec(
@@ -1012,6 +1040,7 @@
       const holdPercent = Number(motionHoldPercentField?.value || motionHoldPercent);
       const humanOn = (humanDetectEnabledField?.value || "on") !== "off";
       const humanScore = Number(humanDetectMinScoreField?.value || humanDetectMinScore);
+      const humanInterval = Number(humanDetectIntervalSecondsField?.value || humanDetectIntervalSeconds);
       const soundOn = (humanSoundEnabledField?.value || "on") !== "off";
       if (applyLiveRecord) applyLiveRecord.disabled = true;
       if (applyHumanSettings) applyHumanSettings.disabled = true;
@@ -1029,6 +1058,7 @@
             motionHoldPercent: holdPercent,
             humanDetectEnabled: humanOn,
             humanDetectMinScore: humanScore,
+            humanDetectIntervalSeconds: humanInterval,
             humanSoundEnabled: soundOn,
           }),
         });
@@ -1041,6 +1071,7 @@
         if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
         if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
         if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
+        if (Number(body.humanDetectIntervalSeconds) > 0) humanDetectIntervalSeconds = Number(body.humanDetectIntervalSeconds);
         if (typeof body.humanSoundEnabled === "boolean") humanSoundEnabled = body.humanSoundEnabled;
         if (typeof body.humanSoundCustom === "boolean") humanSoundCustom = body.humanSoundCustom;
         paintLiveRecordSettings();
@@ -1219,14 +1250,36 @@
     }
 
     function isHumanShot(file) {
-      return /^\d{4}-\d{2}-\d{2}\/humans\/\d{6}(-\d+)?\.jpg$/i.test(String(file || "").replaceAll("\\", "/"));
+      const normalized = String(file || "").replaceAll("\\", "/");
+      return /^\d{4}-\d{2}-\d{2}\/humans\/\d{6}(-\d+)?(\/\d{3})?\.jpg$/i.test(normalized);
     }
 
     function timeStampFromFile(file) {
-      const base = String(file || "").replaceAll("\\", "/").split("/").pop() || "";
+      const normalized = String(file || "").replaceAll("\\", "/");
+      const human = /\/humans\/(\d{6})(?:-\d+)?(?:\/\d{3})?\.jpg$/i.exec(normalized);
+      if (human) return human[1];
+      const base = normalized.split("/").pop() || "";
       const stem = base.replace(/\.(mp4|jpg)$/i, "");
       const match = /^(\d{6})(?:-\d+)?$/.exec(stem);
       return match ? match[1] : "";
+    }
+
+    function humanMeta(file) {
+      const normalized = String(file || "").replaceAll("\\", "/");
+      return humanShots.find((shot) => {
+        const cover = String(shot.file || "").replaceAll("\\", "/");
+        if (cover === normalized) return true;
+        const frames = Array.isArray(shot.frames) ? shot.frames : [];
+        return frames.some((frame) => String(frame).replaceAll("\\", "/") === normalized);
+      }) || null;
+    }
+
+    function humanFramesFor(file) {
+      const meta = humanMeta(file);
+      if (meta && Array.isArray(meta.frames) && meta.frames.length) {
+        return meta.frames.map((frame) => String(frame).replaceAll("\\", "/"));
+      }
+      return isHumanShot(file) ? [String(file).replaceAll("\\", "/")] : [];
     }
 
     function browsingDesk() {
@@ -2069,7 +2122,8 @@
 
     function clipNeighbors() {
       const files = isHumanShot(viewingFile) ? playableHumans() : playableClips();
-      const index = files.indexOf(viewingFile);
+      const cover = humanMeta(viewingFile)?.file?.replaceAll("\\", "/") || viewingFile;
+      const index = files.indexOf(isHumanShot(viewingFile) ? cover : viewingFile);
       return {
         older: index > 0 ? files[index - 1] : "",
         newer: index >= 0 && index < files.length - 1 ? files[index + 1] : ""
@@ -2082,8 +2136,20 @@
       clipNext.hidden = !neighbors.newer;
     }
 
+    function stepHumanFrame(direction) {
+      if (!viewingFile || !isHumanShot(viewingFile) || viewer.hidden) return false;
+      const frames = viewingHumanFrames.length ? viewingHumanFrames : humanFramesFor(viewingFile);
+      if (frames.length < 2) return false;
+      const index = frames.indexOf(viewingFile);
+      const next = frames[index + direction];
+      if (!next) return false;
+      showHumanFrame(next);
+      return true;
+    }
+
     function stepClip(direction) {
       if (!viewingFile || viewer.hidden) return;
+      if (isHumanShot(viewingFile) && stepHumanFrame(direction)) return;
       const neighbors = clipNeighbors();
       const file = direction < 0 ? neighbors.older : neighbors.newer;
       if (!file) return;
@@ -2165,6 +2231,51 @@
       rememberView("clip");
     }
 
+    function paintHumanStrip(activeFile) {
+      if (!humanStrip) return;
+      const frames = viewingHumanFrames;
+      if (frames.length < 2) {
+        humanStrip.hidden = true;
+        humanStrip.replaceChildren();
+        return;
+      }
+      humanStrip.hidden = false;
+      humanStrip.replaceChildren();
+      frames.forEach((frame, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.title = "Still " + (index + 1) + " of " + frames.length;
+        if (frame === activeFile) button.setAttribute("aria-current", "true");
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = humanUrl(frame);
+        button.append(img);
+        button.addEventListener("click", () => showHumanFrame(frame));
+        humanStrip.append(button);
+      });
+    }
+
+    function showHumanFrame(file) {
+      viewingFile = file;
+      viewerTitle.textContent = clockLabel(file)
+        + (viewingHumanFrames.length > 1
+          ? (" · " + (viewingHumanFrames.indexOf(file) + 1) + "/" + viewingHumanFrames.length)
+          : "");
+      paintHumanStrip(file);
+      syncViewerDownload();
+      rememberView("human", true);
+      const token = ++playToken;
+      const onReady = () => {
+        if (token !== playToken) return;
+        forcePaintHumanFrame();
+        viewerNote.hidden = true;
+      };
+      humanView.addEventListener("load", onReady, { once: true });
+      humanView.src = humanUrl(file) + "&t=" + Date.now();
+      if (humanView.complete && humanView.naturalWidth > 0) onReady();
+      if (showingHumans) renderHumansExplorer();
+    }
+
     function showHumanViewer(file) {
       stopLive();
       stopClipPaint();
@@ -2176,9 +2287,10 @@
       clipControls.hidden = true;
       workspace.classList.remove("live");
       workspace.classList.add("clip-layout", "human", "watching");
-      viewingFile = file;
+      viewingHumanFrames = humanFramesFor(file);
+      viewingFile = viewingHumanFrames[0] || file;
       viewer.hidden = false;
-      viewerTitle.textContent = clockLabel(file);
+      viewerTitle.textContent = clockLabel(viewingFile);
       viewerNote.hidden = false;
       liveLayouts.hidden = false;
       setLiveLayout(liveLayout, liveFocus);
@@ -2188,6 +2300,7 @@
       startHumanPaint();
       setFull(true);
       paintClipNav();
+      paintHumanStrip(viewingFile);
       syncViewerDownload();
       applyBrowse();
       rememberView("human");
@@ -2223,6 +2336,11 @@
       playAbort?.abort();
       playAbort = null;
       viewingFile = "";
+      viewingHumanFrames = [];
+      if (humanStrip) {
+        humanStrip.hidden = true;
+        humanStrip.replaceChildren();
+      }
       clearMotionBadge();
       paintClipNav();
       stopPlayer();
@@ -2245,7 +2363,9 @@
       stopPlayer();
       showHumanViewer(file);
       const token = ++playToken;
-      viewerNote.textContent = "Opening the detection photo...";
+      viewerNote.textContent = viewingHumanFrames.length > 1
+        ? ("Opening detection photos (" + viewingHumanFrames.length + "). Use ← → to browse.")
+        : "Opening the detection photo...";
       if (browsingDesk()) renderDesk();
       const onReady = () => {
         if (token !== playToken) return;
@@ -2259,7 +2379,7 @@
       };
       humanView.addEventListener("load", onReady, { once: true });
       humanView.addEventListener("error", onError, { once: true });
-      humanView.src = humanUrl(file) + "&t=" + Date.now();
+      humanView.src = humanUrl(viewingFile) + "&t=" + Date.now();
       if (humanView.complete && humanView.naturalWidth > 0) onReady();
     }
 
@@ -2993,10 +3113,6 @@
       if (viewingFile && !isHumanShot(viewingFile)) void showMotionFor(viewingFile);
     }
 
-    function humanMeta(file) {
-      return humanShots.find((shot) => shot.file.replaceAll("\\", "/") === file) || null;
-    }
-
     function humanScoreLabel(file) {
       const score = Number(humanMeta(file)?.score) || 0;
       return score > 0 ? Math.round(score * 100) + "%" : "";
@@ -3021,15 +3137,19 @@
       marks.className = "shot-marks";
       const mark = document.createElement("span");
       mark.className = "shot-human";
+      const meta = humanMeta(file);
       const score = humanScoreLabel(file);
-      mark.title = "Human detection photo" + (score ? (" · " + score) : "");
+      const count = Number(meta?.count) || humanFramesFor(file).length || 1;
+      mark.title = "Human detection photo"
+        + (score ? (" · " + score) : "")
+        + (count > 1 ? (" · " + count + " stills") : "");
       mark.setAttribute("aria-label", "Human detected");
       mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
       marks.append(mark);
-      if (score) {
+      if (count > 1 || score) {
         const length = document.createElement("span");
         length.className = "shot-length";
-        length.textContent = score;
+        length.textContent = count > 1 ? (String(count) + (score ? (" · " + score) : "")) : score;
         button.append(length);
       }
       button.append(marks);
@@ -3039,7 +3159,8 @@
 
     function humanTile(file) {
       const tile = document.createElement("div");
-      tile.className = "file" + (file === viewingFile ? " playing" : "");
+      const active = humanFramesFor(file).includes(viewingFile) || file === viewingFile;
+      tile.className = "file" + (active ? " playing" : "");
       tile.dataset.file = file;
       const wrap = document.createElement("div");
       wrap.className = "thumb-wrap";
@@ -3949,6 +4070,7 @@
       if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
       if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
       if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
+      if (Number(body.humanDetectIntervalSeconds) > 0) humanDetectIntervalSeconds = Number(body.humanDetectIntervalSeconds);
       if (typeof body.humanSoundEnabled === "boolean") humanSoundEnabled = body.humanSoundEnabled;
       if (typeof body.humanSoundCustom === "boolean") humanSoundCustom = body.humanSoundCustom;
       paintLiveRecordSettings();

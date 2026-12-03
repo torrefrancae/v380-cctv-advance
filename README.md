@@ -64,8 +64,9 @@ The last Settings tab you used is remembered in the browser.
 - Toggle under **Settings → Human** (default **on**), score floor default **0.45**.
 - Runs only while motion is above the minimum percent.
 - Engine: **TensorFlow.js** (CPU) + **COCO-SSD** `lite_mobilenet_v2` on a downscaled live JPEG (`jpeg-js`), class `person`.
-- On a hit: clip is **kept immediately** (no minimum-seconds wait), human scanning **stops for that burst**, the live JPEG is saved under `YYYY-MM-DD/humans/`, and motion continue/cut rules finish the file.
-- Blue **Human** badge on Live, clip preview, and Files. Open **Humans** beside Files to browse those detection photos.
+- On a hit: clip is **kept immediately** (no minimum-seconds wait). While the motion burst stays open, person checks repeat every **Rescan seconds** (default **10**); each hit adds another still under the same Humans thumbnail.
+- Stills live under `YYYY-MM-DD/humans/HHMMSS/000.jpg` (+ `001.jpg`…). Open **Humans** to browse; ← → steps through stills in the filmstrip.
+- Blue **Human** badge on Live, clip preview, and Files.
 - Soft ~1s MP3 chime (`public/sounds/human-chime.mp3`, optional custom upload via Settings). Plays on Live human hits and when you open a human-tagged clip preview (once per burst / clip open). Use **Play sound** to review anytime.
 
 Settings live in `runtime/live.json`. Custom chimes live in `runtime/human-chime.mp3`.
