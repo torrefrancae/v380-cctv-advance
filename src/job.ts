@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { discover, login, type CameraConfig } from "./session.js";
 import { listRecordings, saveClip, type Segment } from "./recordings.js";
+import { backfillScreens, queueScreens } from "./screens.js";
 import { syncRemoved } from "./removed-clips.js";
 
 export type SyncEvent =
@@ -98,6 +99,13 @@ export async function runSync(options: {
   let opened = await openSession(options.config);
   emit({ type: "log", message: `camera ${opened.config.host} id ${opened.config.deviceId}` });
   emit({ type: "log", message: "Watching for the most recent finished clip. The next most recent day starts after that day is caught up." });
+  void backfillScreens(options.outDir, options.signal)
+    .then((filled) => {
+      if (filled > 0) emit({ type: "log", message: `Prepared screen clips for ${filled} multi-view files.` });
+    })
+    .catch((error) => {
+      if (!options.signal.aborted) emit({ type: "log", message: `Screen clips wait (${messageOf(error)})` });
+    });
   const fixed = options.days.length === 1;
   let olderCursor = -1;
   let saved = 0;
@@ -187,6 +195,8 @@ export async function runSync(options: {
         const size = fs.statSync(output).size;
         rate = Math.max(1000, Math.round(size / seconds));
         emit({ type: "log", message: `saved ${label} (${megabytes(size)})` });
+        queueScreens(output, options.signal);
+        emit({ type: "log", message: `screens queued for ${label}` });
         saved += 1;
         break;
       } catch (error) {

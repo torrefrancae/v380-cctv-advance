@@ -7,11 +7,13 @@ import { appRoot } from "./app-root.js";
 import { ensureFfmpeg, ffmpegStatus } from "./ffmpeg-setup.js";
 import { recentDays, runSync, type SyncEvent } from "./job.js";
 import { discover, login, type CameraConfig } from "./session.js";
-import { cancelPreview, clipInfo, dayFolder, pipeFile, previewFile, previewStatus, resolveClip } from "./media.js";
+import { cancelPreview, clipInfo, dayFolder, pipeDownload, pipeFile, previewFile, previewStatus, resolveClip, resolveDownload, resolveOutDir } from "./media.js";
 import { msUntilThreeAm, readDuty, writeDuty } from "./duty.js";
-import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, writeKeep } from "./keep.js";
+import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, writeKeep } from "./keep.js";
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
-import { stopLive, streamLive } from "./live.js";
+import { applyLiveRecordPreference, stopLive, streamLive } from "./live.js";
+import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
+import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
 import { ensureThumb } from "./thumb.js";
 import { streamPlay } from "./play.js";
 import { forgetCamera, rememberCamera, savedCamera, savedCameras, savedIds } from "./saved-cameras.js";
@@ -50,7 +52,7 @@ function send(res: http.ServerResponse, status: number, body: unknown) {
   res.end(json);
 }
 
-function emit(event: SyncEvent | { type: "error"; message: string } | { type: "idle" } | { type: "paused" }) {
+function emit(event: SyncEvent | { type: "error"; message: string } | { type: "idle" } | { type: "paused" } | { type: "live-saved"; file: string; trigger?: "always" | "motion" } | { type: "log"; message: string }) {
   if (event.type === "focus") {
     activeFile = event.file;
     activeBytes = 0;
@@ -296,6 +298,32 @@ const server = http.createServer(async (req, res) => {
       pipeFile(req, res, clip);
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/download") {
+      const clip = resolveDownload(url.searchParams.get("outDir") ?? undefined, url.searchParams.get("file") ?? "");
+      if (!clip || !fs.existsSync(clip) || fs.statSync(clip).size <= 4096) {
+        send(res, 404, { error: "Clip not found" });
+        return;
+      }
+      pipeDownload(res, clip);
+      return;
+    }
+    if ((req.method === "DELETE" || req.method === "POST") && (url.pathname === "/api/clip" || url.pathname === "/api/clip/delete")) {
+      const outDir = url.searchParams.get("outDir") ?? undefined;
+      const file = (url.searchParams.get("file") ?? "").replaceAll("\\", "/");
+      try {
+        if (!removeLocalClip(outDir, file, activeFile)) {
+          send(res, 404, { error: "Clip not found" });
+          return;
+        }
+      } catch (error) {
+        send(res, 400, { error: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      rememberRemoved(resolveOutDir(outDir), [file], true);
+      cancelPreview();
+      send(res, 200, { ok: true, file });
+      return;
+    }
     if (req.method === "GET" && url.pathname.startsWith("/preview/")) {
       const id = url.pathname.slice("/preview/".length).replace(/\.mp4$/, "");
       const clip = previewFile(id);
@@ -322,7 +350,23 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/status") {
-      send(res, 200, { ...ffmpegStatus(), running: active !== null, paused: paused || Boolean(readDuty()?.paused), activeFile, activeBytes, activePercent });
+      const live = liveRecordStatus(resolveOutDir(undefined));
+      send(res, 200, {
+        ...ffmpegStatus(),
+        running: active !== null,
+        paused: paused || Boolean(readDuty()?.paused),
+        activeFile,
+        activeBytes,
+        activePercent,
+        liveRecording: live.recording,
+        liveFile: live.file,
+        liveBytes: live.bytes,
+        liveRecordEnabled: isLiveRecordEnabled(),
+        liveRecordMode: readLiveSettings().mode,
+        liveMotion: live.motion,
+        liveMotionSensitivity: readLiveSettings().motionSensitivity,
+        liveSegmentSeconds: LIVE_SEGMENT_SECONDS,
+      });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/saved") {
@@ -405,6 +449,42 @@ const server = http.createServer(async (req, res) => {
       send(res, 200, { ok: true });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/live/record") {
+      const settings = readLiveSettings();
+      send(res, 200, {
+        ok: true,
+        enabled: settings.mode !== "off",
+        mode: settings.mode,
+        motionSensitivity: settings.motionSensitivity,
+        segmentSeconds: LIVE_SEGMENT_SECONDS,
+      });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/live/record") {
+      const body = await readJson(req) as {
+        enabled?: boolean;
+        mode?: "off" | "always" | "motion";
+        motionSensitivity?: number;
+      };
+      if (body.mode === undefined && typeof body.enabled !== "boolean" && body.motionSensitivity === undefined) {
+        throw new Error("Send mode, enabled, or motionSensitivity");
+      }
+      const saved = writeLiveSettings(body);
+      await applyLiveRecordPreference();
+      const live = liveRecordStatus(resolveOutDir(undefined));
+      send(res, 200, {
+        ok: true,
+        enabled: saved.mode !== "off",
+        mode: saved.mode,
+        motionSensitivity: saved.motionSensitivity,
+        segmentSeconds: LIVE_SEGMENT_SECONDS,
+        liveRecording: live.recording,
+        liveFile: live.file,
+        liveBytes: live.bytes,
+        liveMotion: live.motion,
+      });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/live") {
       const camera = savedCamera(Number(url.searchParams.get("id")));
       if (!camera) throw new Error("Save this camera first, including its username and password");
@@ -413,13 +493,14 @@ const server = http.createServer(async (req, res) => {
       res.on("close", () => {
         if (!res.writableEnded) closed.abort();
       });
+      const outDir = resolveOutDir(url.searchParams.get("outDir") ?? undefined);
       await streamLive({
         host: camera.host,
         port: camera.port || 8800,
         deviceId: camera.id,
         username: camera.username,
         password: camera.password,
-      }, res, closed.signal);
+      }, res, closed.signal, outDir);
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/events") {
@@ -455,6 +536,10 @@ server.listen(port, "0.0.0.0", () => {
   ensureDefaultKeep(path.join(root, "recordings"));
   sweepOldVideos();
   prunePreviews();
+  setLiveSavedHandler((file, trigger) => {
+    emit({ type: "live-saved", file, trigger });
+    emit({ type: "log", message: `${trigger === "motion" ? "motion" : "streamed"} ${file}` });
+  });
   void ensureFfmpeg().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
   });

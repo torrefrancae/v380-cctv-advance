@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { appRoot, ffmpegBin } from "./app-root.js";
+import { readOriginMeta, type ClipOrigin, type LiveTrigger } from "./live-record.js";
 import { mp4Seconds } from "./mp4-time.js";
 
 const CLIP = /^\d{4}-\d{2}-\d{2}\/\d{6}\.mp4$/;
@@ -23,6 +24,22 @@ export interface SavedClip {
   file: string;
   bytes: number;
   seconds: number;
+  screens: number;
+  origin: ClipOrigin;
+  trigger: LiveTrigger | null;
+}
+
+export function screenViews(clip: string): number {
+  try {
+    const ready = JSON.parse(fs.readFileSync(path.join(screensBeside(clip), "ready.json"), "utf8")) as { screens?: number };
+    return (ready.screens ?? 0) >= 2 ? Number(ready.screens) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function screensBeside(clip: string): string {
+  return clip.replace(/\.mp4$/i, ".screens");
 }
 
 export function resolveOutDir(value: string | undefined): string {
@@ -49,6 +66,32 @@ export function resolveClip(outDir: string | undefined, file: string): string | 
   return full;
 }
 
+const SCREEN_CLIP = /^\d{4}-\d{2}-\d{2}\/\d{6}\.screens\/[1-4]\.mp4$/;
+
+export function resolveDownload(outDir: string | undefined, file: string): string | null {
+  const normalized = file.replaceAll("\\", "/");
+  const clip = resolveClip(outDir, normalized);
+  if (clip) return clip;
+  if (!SCREEN_CLIP.test(normalized)) return null;
+  const dir = resolveOutDir(outDir);
+  const full = path.resolve(dir, normalized);
+  const root = dir.endsWith(path.sep) ? dir : dir + path.sep;
+  if (!full.startsWith(root) || !fs.existsSync(full) || !fs.statSync(full).isFile()) return null;
+  return full;
+}
+
+export function pipeDownload(res: http.ServerResponse, file: string) {
+  const stat = fs.statSync(file);
+  const name = path.basename(file).replace(/[^\w.\-]+/g, "_") || "clip.mp4";
+  res.writeHead(200, {
+    "content-type": "video/mp4",
+    "content-length": stat.size,
+    "content-disposition": `attachment; filename="${name}"`,
+    "cache-control": "private, no-store",
+  });
+  fs.createReadStream(file).pipe(res);
+}
+
 export function listClips(outDir: string | undefined): SavedClip[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
@@ -62,7 +105,15 @@ export function listClips(outDir: string | undefined): SavedClip[] {
       const full = path.join(folder, name);
       const stat = fs.statSync(full);
       if (!stat.isFile() || stat.size <= 4096) continue;
-      clips.push({ file: `${date}/${name}`, bytes: stat.size, seconds: Math.round(mp4Seconds(full, stat.size, stat.mtimeMs)) });
+      const meta = readOriginMeta(full);
+      clips.push({
+        file: `${date}/${name}`,
+        bytes: stat.size,
+        seconds: Math.round(mp4Seconds(full, stat.size, stat.mtimeMs)),
+        screens: screenViews(full),
+        origin: meta.origin,
+        trigger: meta.trigger,
+      });
     }
   }
   clips.sort((a, b) => a.file.localeCompare(b.file));

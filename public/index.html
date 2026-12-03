@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>V380 SD sync</title>
+  <title>V380 Capture</title>
   <style>
     :root { color-scheme: light; --ink: #1a1d21; --muted: #5c6570; --line: #e2e6eb; --accent: #b8431f; --card: #fff; }
     * { box-sizing: border-box; }
@@ -94,11 +94,78 @@
     #explorer.icons .tiles::-webkit-scrollbar-thumb { background: #c5ced6; border-radius: 99px; }
     #explorer.icons { --shot: 198px; }
     #explorer.icons .file { display: block; flex: 0 0 var(--shot); width: var(--shot); margin: 0; padding: 0; background: none; }
+    #explorer.icons .file .thumb-wrap { position: relative; width: 100%; }
     #explorer.icons .file button.thumb { position: relative; width: 100%; }
     #explorer.icons .shot, #explorer.icons .shot-empty { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 6px; }
     #explorer.icons .shot-time { position: absolute; left: 4px; bottom: 4px; padding: 0 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; line-height: 1.5; }
+    #explorer.icons .shot-actions {
+      position: absolute; right: 4px; bottom: 4px; z-index: 3;
+      display: flex; gap: 4px;
+    }
+    #explorer.icons .shot-actions button {
+      margin: 0; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.78); color: #fff; cursor: pointer;
+    }
+    #explorer.icons .shot-actions button svg { width: 14px; height: 14px; display: block; }
+    #explorer.icons .shot-actions button:hover { background: rgba(184, 67, 31, 0.95); }
+    #explorer.icons .shot-actions button.delete:hover { background: rgba(160, 28, 28, 0.95); }
+    #explorer.icons .shot-time { max-width: calc(100% - 72px); }
+    .delete-ask {
+      position: fixed; inset: 0; z-index: 40;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      padding: 24px; background: rgba(17, 17, 17, 0.55);
+    }
+    .delete-ask > p {
+      margin: 0; max-width: 360px; padding: 16px 18px 0; border-radius: 12px 12px 0 0;
+      background: #fff; color: #1a1d21; font-size: 15px; line-height: 1.4; text-align: center;
+    }
+    .delete-ask .actions {
+      display: flex; gap: 8px; justify-content: center;
+      max-width: 360px; width: 100%; padding: 0 18px 16px; border-radius: 0 0 12px 12px;
+      background: #fff;
+    }
+    .delete-ask .actions button { min-width: 96px; }
     #explorer.icons .shot-length { position: absolute; right: 4px; top: 4px; padding: 0 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; line-height: 1.5; }
     #explorer.icons .shot-badge { position: absolute; right: 4px; top: 4px; padding: 0 4px; border-radius: 4px; background: rgba(184, 67, 31, 0.92); color: #fff; font-size: 11px; }
+    #explorer.icons .shot-split { position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 4px; background: rgba(184, 67, 31, 0.92); color: #fff; font-size: 11px; line-height: 1.5; }
+    #explorer.icons .shot-streamed,
+    #explorer.icons .shot-motion { position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 4px; color: #fff; font-size: 11px; line-height: 1.5; }
+    #explorer.icons .shot-streamed { background: rgba(32, 110, 150, 0.92); }
+    #explorer.icons .shot-motion { background: rgba(46, 125, 50, 0.92); }
+    #explorer.icons .shot-split.with-streamed { top: 24px; }
+    #live-record-toggle {
+      position: absolute; top: 12px; right: 12px; z-index: 9;
+      margin: 0; padding: 8px 14px; border-radius: 999px;
+      border: 0; background: rgba(17, 17, 17, 0.78); color: #fff;
+      font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+      pointer-events: auto;
+    }
+    #live-record-toggle[data-mode="always"],
+    #live-record-toggle[data-mode="motion"] { background: rgba(184, 67, 31, 0.95); color: #fff; }
+    #live-record-toggle[data-mode="motion"] { background: rgba(32, 110, 150, 0.95); }
+    #live-record-toggle[hidden] { display: none; }
+    #live-rec {
+      position: absolute; top: 56px; right: 12px; z-index: 8;
+      display: none; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 999px;
+      background: rgba(160, 28, 28, 0.92); color: #fff;
+      font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+      pointer-events: none;
+    }
+    #live-rec[data-on="1"] { display: inline-flex; }
+    #live-rec .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #fff;
+      box-shadow: 0 0 0 0 rgba(255,255,255,0.7);
+      animation: live-rec-pulse 1.2s ease-out infinite;
+    }
+    @keyframes live-rec-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(255,255,255,0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(255,255,255,0); }
+      100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); }
+    }
+    .workspace.full #live-record-toggle { top: 16px; right: 16px; }
+    .workspace.full #live-rec { top: 60px; right: 16px; }
     #explorer.icons .file.playing .shot, #explorer.icons .file.playing .shot-empty { outline: 2px solid var(--accent); outline-offset: 1px; }
     .workspace.watching:has(#explorer.icons) .file > :not(:first-child) { display: block; }
     .file.removed button.text, .file.removed .when { color: #8a8175; text-decoration: line-through; text-decoration-thickness: 1.5px; }
@@ -244,7 +311,7 @@
   <main>
     <div class="page-head">
       <button type="button" id="cameras-toggle" class="secondary" aria-expanded="false">Cameras</button>
-      <h1>cctv management system</h1>
+      <h1>V380 Capture</h1>
       <div id="grab" hidden>
         <div id="grab-wait" hidden></div>
         <div class="grab-card" hidden>
@@ -257,7 +324,7 @@
         </div>
       </div>
     </div>
-    <p class="lead">Copy SD card recordings from a V380 camera on this network onto this PC. Save the camera once. Closing this page leaves the download running.</p>
+    <p class="lead">Watch live, record on motion or on a timer, and sync SD card clips from a V380 camera on this network. Save the camera once. Closing this page leaves downloads and recording rules running.</p>
     <div id="ffmpeg" class="warn" hidden>Downloading ffmpeg. This happens once.</div>
     <div class="workspace cameras-closed">
       <aside>
@@ -410,12 +477,15 @@
                 <button type="button" class="secondary" data-layout="grid" aria-pressed="false" title="Each view the same size, two across and the third centered below.">Grid</button>
               </div>
             </div>
+            <button type="button" id="viewer-download" class="secondary" hidden>Download</button>
             <button type="button" id="viewer-full" class="secondary">Maximize</button>
             <button type="button" id="viewer-close" class="secondary">Close</button>
           </div>
         </div>
         <p id="viewer-note" class="note"></p>
         <div id="real-clock" hidden></div>
+        <button type="button" id="live-record-toggle" hidden data-mode="motion" aria-pressed="true" title="Record only when motion is detected. Stops 10 seconds after motion ends.">Record motion</button>
+        <div id="live-rec" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="live-rec-text">Recording</span></div>
         <video id="player"></video>
         <img id="live-view" alt="" hidden>
         <div id="clip-controls" hidden>
@@ -469,6 +539,7 @@
     const viewerNote = document.querySelector("#viewer-note");
     const realClock = document.querySelector("#real-clock");
     const viewerClose = document.querySelector("#viewer-close");
+    const viewerDownload = document.querySelector("#viewer-download");
     const viewerFull = document.querySelector("#viewer-full");
     const player = document.querySelector("#player");
     const clipControls = document.querySelector("#clip-controls");
@@ -483,6 +554,112 @@
     let scrubbing = false;
     const liveView = document.querySelector("#live-view");
     const liveSplit = document.querySelector("#live-split");
+    const liveRec = document.querySelector("#live-rec");
+    const liveRecText = document.querySelector("#live-rec-text");
+    const liveRecordToggle = document.querySelector("#live-record-toggle");
+    let liveRecTimer = 0;
+    let liveRecordMode = "motion";
+    let liveMotion = false;
+    let liveSegmentSeconds = 300;
+
+    function nextLiveRecordMode(mode) {
+      if (mode === "off") return "always";
+      if (mode === "always") return "motion";
+      return "off";
+    }
+
+    function paintLiveRecordToggle() {
+      if (!liveRecordToggle) return;
+      const minutes = Math.max(1, Math.round(liveSegmentSeconds / 60));
+      liveRecordToggle.hidden = !workspace.classList.contains("live") || viewer.hidden;
+      liveRecordToggle.dataset.mode = liveRecordMode;
+      liveRecordToggle.setAttribute("aria-pressed", liveRecordMode === "off" ? "false" : "true");
+      if (liveRecordMode === "off") {
+        liveRecordToggle.textContent = "Record off";
+        liveRecordToggle.title = "Live view only. Click for continuous 5-minute clips.";
+      } else if (liveRecordMode === "always") {
+        liveRecordToggle.textContent = "Record always";
+        liveRecordToggle.title = "Saving continuously in " + minutes + "-minute clips. Click for motion-only recording.";
+      } else {
+        liveRecordToggle.textContent = "Record motion";
+        liveRecordToggle.title = "Saves while motion is seen, then stops 10 seconds after it ends. Max clip " + minutes + " minutes. Click to turn off.";
+      }
+    }
+
+    function setLiveRec(on, file, bytes, motion) {
+      if (!liveRec) return;
+      liveRec.dataset.on = on ? "1" : "";
+      if (!on) {
+        liveRecText.textContent = "Recording";
+        return;
+      }
+      const label = file ? String(file).split("/").pop().replace(/\.mp4$/i, "") : "";
+      const size = Number(bytes) > 0 ? " · " + (Number(bytes) / 1024 / 1024).toFixed(1) + " MB" : "";
+      const kind = liveRecordMode === "motion" ? (motion ? "Motion" : "Hold") : "Recording";
+      liveRecText.textContent = kind + (label ? " " + label : "") + size;
+    }
+
+    function stopLiveRecPoll() {
+      if (liveRecTimer) clearInterval(liveRecTimer);
+      liveRecTimer = 0;
+      setLiveRec(false);
+      paintLiveRecordToggle();
+    }
+
+    function startLiveRecPoll() {
+      stopLiveRecPoll();
+      paintLiveRecordToggle();
+      const tick = async () => {
+        if (!workspace.classList.contains("live") || viewer.hidden) {
+          setLiveRec(false);
+          paintLiveRecordToggle();
+          return;
+        }
+        try {
+          const response = await fetch("/api/status", { cache: "no-store" });
+          const body = await response.json();
+          if (body.liveRecordMode === "off" || body.liveRecordMode === "always" || body.liveRecordMode === "motion") {
+            liveRecordMode = body.liveRecordMode;
+          }
+          liveMotion = Boolean(body.liveMotion);
+          if (Number(body.liveSegmentSeconds) > 0) liveSegmentSeconds = Number(body.liveSegmentSeconds);
+          setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, liveMotion);
+          paintLiveRecordToggle();
+        } catch {
+          /* Keep the last badge until the next tick. */
+        }
+      };
+      tick();
+      liveRecTimer = setInterval(tick, 1500);
+    }
+
+    if (liveRecordToggle) {
+      liveRecordToggle.addEventListener("click", async () => {
+        const next = nextLiveRecordMode(liveRecordMode);
+        liveRecordToggle.disabled = true;
+        try {
+          const response = await fetch("/api/live/record", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ mode: next, motionSensitivity: 100 }),
+          });
+          const body = await response.json();
+          if (!response.ok) throw new Error(body.error || "Could not change recording");
+          liveRecordMode = body.mode === "off" || body.mode === "always" || body.mode === "motion" ? body.mode : next;
+          liveMotion = Boolean(body.liveMotion);
+          if (Number(body.segmentSeconds) > 0) liveSegmentSeconds = Number(body.segmentSeconds);
+          setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, liveMotion);
+          paintLiveRecordToggle();
+        } catch (error) {
+          if (note) {
+            note.hidden = false;
+            note.textContent = error instanceof Error ? error.message : String(error);
+          }
+        } finally {
+          liveRecordToggle.disabled = false;
+        }
+      });
+    }
     const liveLayouts = document.querySelector("#live-layouts");
     const liveLayoutMenu = document.querySelector("#live-layout-menu");
     const liveSlots = [...liveSplit.querySelectorAll(".pane")];
@@ -639,7 +816,29 @@
       remark.className = "remark";
       remark.textContent = remarkText(file, live);
       const progress = onDisk || live ? progressCell(live ? livePercent() : 100, live) : document.createElement("span");
-      row.append(name, whenCell, progress, remark, document.createElement("span"));
+      const actions = document.createElement("span");
+      if (onDisk && !gone) {
+        const save = document.createElement("button");
+        save.type = "button";
+        save.className = "secondary reveal";
+        save.textContent = "Download";
+        save.title = "Download this clip to this computer";
+        save.addEventListener("click", (event) => {
+          event.stopPropagation();
+          downloadClip(file);
+        });
+        const drop = document.createElement("button");
+        drop.type = "button";
+        drop.className = "secondary reveal";
+        drop.textContent = "Delete";
+        drop.title = "Delete this clip from this computer";
+        drop.addEventListener("click", (event) => {
+          event.stopPropagation();
+          deleteClip(file);
+        });
+        actions.append(save, drop);
+      }
+      row.append(name, whenCell, progress, remark, actions);
       return row;
     }
 
@@ -650,7 +849,37 @@
       const tile = document.createElement("div");
       tile.className = "file" + (file === viewingFile ? " playing" : "") + (gone ? " removed" : "");
       tile.dataset.file = file;
-      tile.append(clipButton(file, onDisk, live));
+      const wrap = document.createElement("div");
+      wrap.className = "thumb-wrap";
+      wrap.append(clipButton(file, onDisk, live));
+      if (onDisk && !gone) {
+        const actions = document.createElement("div");
+        actions.className = "shot-actions";
+        const save = document.createElement("button");
+        save.type = "button";
+        save.title = "Download";
+        save.setAttribute("aria-label", "Download");
+        save.append(icon("M12 3v10m0 0l-4-4m4 4l4-4M5 21h14"));
+        save.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          downloadClip(file);
+        });
+        const drop = document.createElement("button");
+        drop.type = "button";
+        drop.className = "delete";
+        drop.title = "Delete";
+        drop.setAttribute("aria-label", "Delete");
+        drop.append(icon("M4 7h16M9 7V5h6v2m-8 0l1 14h8l1-14"));
+        drop.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          deleteClip(file);
+        });
+        actions.append(save, drop);
+        wrap.append(actions);
+      }
+      tile.append(wrap);
       return tile;
     }
 
@@ -688,8 +917,120 @@
         badge.textContent = livePercent() + "%";
         button.append(badge);
       }
+      const liveKind = clipLiveKind(file);
+      if (liveKind && !live) {
+        const mark = document.createElement("span");
+        mark.className = liveKind === "motion" ? "shot-motion" : "shot-streamed";
+        mark.title = liveKind === "motion"
+          ? "Saved when motion was detected on the live stream."
+          : "Saved from continuous live recording, not from the camera SD download.";
+        mark.textContent = liveKind === "motion" ? "Motion" : "Streamed";
+        button.append(mark);
+      }
+      const views = screenCountFor(file);
+      if (views >= 2 && !live) {
+        const split = document.createElement("span");
+        split.className = "shot-split" + (liveKind ? " with-streamed" : "");
+        split.title = views + " generated view files sit beside this clip in a .screens folder. Those files have a camera mark in the corner.";
+        split.textContent = "Split " + views;
+        button.append(split);
+      }
       button.addEventListener("click", () => openViewer(file));
       return button;
+    }
+
+    function clipMeta(file) {
+      return clipFiles.find((clip) => clip.file.replaceAll("\\", "/") === file) || null;
+    }
+
+    function screenCountFor(file) {
+      const found = clipMeta(file);
+      return found && Number(found.screens) > 0 ? Number(found.screens) : 0;
+    }
+
+    function clipOrigin(file) {
+      const found = clipMeta(file);
+      return found && found.origin === "live" ? "live" : "download";
+    }
+
+    function clipLiveKind(file) {
+      const found = clipMeta(file);
+      if (!found || found.origin !== "live") return "";
+      return found.trigger === "motion" ? "motion" : "streamed";
+    }
+
+    function downloadUrl(file) {
+      return "/api/download?" + new URLSearchParams({ file, outDir: form.outDir.value || "" });
+    }
+
+    function downloadClip(file) {
+      if (!file || removedFiles.has(file)) return;
+      const link = document.createElement("a");
+      link.href = downloadUrl(file);
+      link.download = String(file).split("/").pop() || "clip.mp4";
+      link.rel = "noopener";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
+
+    function downloadClipViews(file) {
+      const views = screenCountFor(file);
+      if (views < 2) {
+        downloadClip(file);
+        return;
+      }
+      const stem = String(file).replace(/\.mp4$/i, "");
+      for (let screen = 1; screen <= views; screen += 1) {
+        setTimeout(() => downloadClip(stem + ".screens/" + screen + ".mp4"), (screen - 1) * 400);
+      }
+    }
+
+    async function deleteClip(file) {
+      if (!file || removedFiles.has(file)) return;
+      const label = clockLabel(file);
+      const ask = document.createElement("div");
+      ask.className = "delete-ask";
+      ask.innerHTML = "<p>Delete <strong></strong> from this computer? The camera SD card is left as it is.</p><div class=\"actions\"></div>";
+      ask.querySelector("strong").textContent = label;
+      const actions = ask.querySelector(".actions");
+      const no = document.createElement("button");
+      no.type = "button";
+      no.className = "secondary";
+      no.textContent = "Cancel";
+      const yes = document.createElement("button");
+      yes.type = "button";
+      yes.textContent = "Delete";
+      actions.append(no, yes);
+      document.body.append(ask);
+      const closed = await new Promise((resolve) => {
+        const finish = (ok) => {
+          ask.remove();
+          resolve(ok);
+        };
+        no.addEventListener("click", () => finish(false));
+        yes.addEventListener("click", () => finish(true));
+      });
+      if (!closed) return;
+      try {
+        const response = await fetch("/api/clip/delete?" + new URLSearchParams({
+          file,
+          outDir: form.outDir.value || "",
+        }), { method: "POST", cache: "no-store" });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          setNote(body.error || "Could not delete the clip.");
+          return;
+        }
+        removedFiles.add(file);
+        if (viewingFile === file) closeViewer(true);
+        setNote("Deleted " + label + ".");
+        await loadClips();
+        const still = clipFiles.find((clip) => clip.file.replaceAll("\\", "/") === file && !clip.removed);
+        if (still) throw new Error("Delete finished but the clip is still listed.");
+      } catch (error) {
+        setNote(error instanceof Error ? error.message : "Could not delete the clip.");
+      }
     }
 
     function stopClipPaint() {
@@ -786,11 +1127,16 @@
         if (Date.now() - last > 8000) controller.abort();
       }, 1000);
       try {
-        const response = await fetch("/api/live?id=" + encodeURIComponent(camera.id) + "&t=" + Date.now(), {
+        const response = await fetch("/api/live?" + new URLSearchParams({
+          id: String(camera.id),
+          outDir: form.outDir.value || "",
+          t: String(Date.now()),
+        }), {
           signal: controller.signal,
           cache: "no-store",
         });
         if (!response.ok || !response.body) throw new Error("no picture");
+        startLiveRecPoll();
         const reader = response.body.getReader();
         let buf = new Uint8Array(0);
         while (token === playToken) {
@@ -868,6 +1214,7 @@
       playToken += 1;
       liveStream?.abort();
       liveStream = null;
+      stopLiveRecPoll();
       if (livePaint) cancelAnimationFrame(livePaint);
       livePaint = 0;
       if (liveFrame) liveFrame.close();
@@ -973,6 +1320,7 @@
       liveView.hidden = true;
       liveSplit.hidden = true;
       liveLayouts.hidden = true;
+      if (viewerDownload) viewerDownload.hidden = true;
       fetch("/api/live/stop", { method: "POST" }).catch(() => undefined);
     }
 
@@ -1159,8 +1507,20 @@
       setFull(true);
       paintClipNav();
       syncClipControls();
+      syncViewerDownload();
       applyBrowse();
       rememberView("clip");
+    }
+
+    function syncViewerDownload() {
+      if (!viewerDownload) return;
+      const ready = Boolean(viewingFile) && !removedFiles.has(viewingFile) && !workspace.classList.contains("live");
+      viewerDownload.hidden = !ready;
+      const views = ready ? screenCountFor(viewingFile) : 0;
+      viewerDownload.textContent = views >= 2 ? "Download views" : "Download";
+      viewerDownload.title = views >= 2
+        ? "Download each generated view file to this computer"
+        : "Download this clip to this computer";
     }
 
     async function closeViewer(keepUrl) {
@@ -1172,6 +1532,7 @@
       stopPlayer();
       stopLive();
       viewer.hidden = true;
+      if (viewerDownload) viewerDownload.hidden = true;
       workspace.classList.remove("watching", "live", "full");
       document.body.classList.remove("maximized");
       viewerFull.textContent = "Maximize";
@@ -1195,7 +1556,10 @@
         if (showingFiles) renderExplorer();
         return;
       }
-      viewerNote.textContent = "Opening the clip...";
+      const views = screenCountFor(file);
+      viewerNote.textContent = views >= 2
+        ? "Opening the clip. " + views + " generated views are beside it in a .screens folder. Those files show a camera mark in the corner."
+        : "Opening the clip...";
       if (showingFiles) renderExplorer();
       clipDuration = clipSeconds(file);
       playOffset = 0;
@@ -1322,6 +1686,8 @@
       const file = found ? found[1].replaceAll("\\", "/") : "";
       if (file && message.startsWith("new ")) remarks.set(file, "New");
       else if (file && message.startsWith("older ")) remarks.set(file, "Older");
+      else if (file && message.startsWith("motion ")) remarks.set(file, "Motion");
+      else if (file && message.startsWith("streamed ")) remarks.set(file, "Streamed");
       else if (file && message.startsWith("saved ")) {
         remarks.set(file, "Saved");
         finishGrab(file);
@@ -2166,6 +2532,11 @@
     player.addEventListener("pause", paintTransport);
     player.addEventListener("loadedmetadata", paintTransport);
     viewerClose.addEventListener("click", () => closeViewer());
+    viewerDownload?.addEventListener("click", () => {
+      if (!viewingFile) return;
+      if (screenCountFor(viewingFile) >= 2) downloadClipViews(viewingFile);
+      else downloadClip(viewingFile);
+    });
     viewerFull.addEventListener("click", () => {
       const on = !workspace.classList.contains("full");
       setFull(on);
@@ -2270,6 +2641,17 @@
       }
       if (halted) return;
       resuming = false;
+      if (body.type === "live-saved") {
+        loadClips().catch(() => undefined);
+        if (workspace.classList.contains("live")) {
+          const motion = body.trigger === "motion";
+          viewerNote.hidden = false;
+          viewerNote.textContent = motion
+            ? "Saved motion clip " + (body.file || "") + ". It shows a Motion badge in Files."
+            : "Saved streamed clip " + (body.file || "") + ". It shows a Streamed badge in Files.";
+        }
+        return;
+      }
       if (body.type === "focus") {
         activeFile = body.file || "";
         activeBytes = 0;

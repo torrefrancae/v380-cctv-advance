@@ -23,8 +23,9 @@ function readStored(): { amount: number | null; unit: KeepUnit; outDir: string }
     const saved = JSON.parse(fs.readFileSync(keepFile(), "utf8")) as { amount?: number | null; unit?: KeepUnit; outDir?: string };
     if (!saved || !saved.unit || !KEEP_UNITS.includes(saved.unit)) return null;
     if (saved.amount === null) return { amount: null, unit: saved.unit, outDir: saved.outDir ?? "" };
-    if (!Number.isInteger(saved.amount) || saved.amount < 1 || !saved.outDir) return null;
-    return { amount: saved.amount, unit: saved.unit, outDir: saved.outDir };
+    const amount = saved.amount;
+    if (!Number.isInteger(amount) || amount === undefined || amount < 1 || !saved.outDir) return null;
+    return { amount, unit: saved.unit, outDir: saved.outDir };
   } catch {
     return null;
   }
@@ -139,7 +140,7 @@ function deleteClip(folder: string, key: string): boolean {
   const name = key.slice(key.indexOf("/") + 1);
   const stem = name.replace(/\.mp4$/, "");
   let removed = false;
-  for (const file of [`${stem}.mp4`, `${stem}.h265`, `${stem}.partial.mp4`]) {
+  for (const file of [`${stem}.mp4`, `${stem}.h265`, `${stem}.partial.mp4`, `${stem}.origin.json`]) {
     try {
       if (!fs.existsSync(path.join(folder, file))) continue;
       fs.rmSync(path.join(folder, file), { force: true });
@@ -148,5 +149,32 @@ function deleteClip(folder: string, key: string): boolean {
       /* The file can be open while a copy is finishing. */
     }
   }
+  try {
+    const screens = path.join(folder, `${stem}.screens`);
+    if (fs.existsSync(screens)) {
+      fs.rmSync(screens, { recursive: true, force: true });
+      removed = true;
+    }
+  } catch {
+    /* Leave screen copies that are still open. */
+  }
   return removed;
+}
+
+export function removeLocalClip(outDir: string | undefined, file: string, activeFile = ""): boolean {
+  const normalized = file.replaceAll("\\", "/");
+  if (!CLIP.test(normalized)) return false;
+  if (normalized === activeFile.replaceAll("\\", "/")) throw new Error("That clip is still copying");
+  const dir = resolveOutDir(outDir);
+  const day = normalized.slice(0, 10);
+  const folder = path.join(dir, day);
+  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) return false;
+  const removed = deleteClip(folder, normalized);
+  if (!removed) return false;
+  try {
+    if (fs.readdirSync(folder).length === 0) fs.rmdirSync(folder);
+  } catch {
+    /* Leave a folder that is still in use. */
+  }
+  return true;
 }

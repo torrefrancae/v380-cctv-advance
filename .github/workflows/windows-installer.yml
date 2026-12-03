@@ -26,9 +26,10 @@ jobs:
       - name: Stage the app and runtime
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path build/win/dist, build/win/public, build/win/runtime | Out-Null
+          New-Item -ItemType Directory -Force -Path build/win/dist, build/win/public, build/win/assets, build/win/runtime | Out-Null
           Copy-Item dist/server.mjs build/win/dist/
           Copy-Item public/* build/win/public/
+          Copy-Item assets/* build/win/assets/
           Copy-Item installer/*.vbs build/win/
           Copy-Item node_modules/sql.js/dist/sql-wasm.wasm build/win/runtime/
           Copy-Item LICENSE build/win/
@@ -49,11 +50,11 @@ jobs:
         shell: pwsh
         run: |
           $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-          & (Join-Path $pf86 'Inno Setup 6\ISCC.exe') installer\V380SdSync.iss
+          & (Join-Path $pf86 'Inno Setup 6\ISCC.exe') installer\V380Capture.iss
 
       - uses: actions/upload-artifact@v4
         with:
-          name: V380SdSync-Setup
+          name: V380Capture-Setup
           path: dist/installer/*.exe
 
       - name: Publish the latest installer
@@ -62,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $exe = "dist/installer/V380SdSync-Setup.exe"
+          $exe = "dist/installer/V380Capture-Setup.exe"
           gh release view latest
           if ($LASTEXITCODE -ne 0) {
             gh release create latest $exe --target main --title "Latest" --notes "Current Windows installer." --latest

@@ -1,6 +1,6 @@
 {
-  "name": "v380-sd-card-pc-sync",
-  "description": "Copy V380 SD card recordings to MP4 files over the local network.",
+  "name": "v380-capture",
+  "description": "Record, motion-capture, and sync V380 camera clips to a PC over the local network.",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "esbuild": "^0.28.2",
+    "playwright": "^1.65.2",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2"
   },

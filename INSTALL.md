@@ -1,12 +1,12 @@
-# Install V380 SD sync on Windows
+# Install V380 Capture on Windows
 
-This installs the program that copies V380 SD card recordings to MP4 files on this PC. The camera and the PC must be on the same network.
+This installs the program that watches a V380 camera on the same network, records live or motion clips, and copies SD card recordings to MP4 files on this PC.
 
 The setup file is not signed by Microsoft. The browser and Windows warn about that. Choose the keep and run options below. The file is the latest installer from this project:
 
 <!-- Keep this URL. It always downloads the newest installer. Do not replace it with a version number. -->
 
-[Download V380SdSync-Setup.exe](https://github.com/torrefrancae/v380-sd-card-pc-sync/releases/latest/download/V380SdSync-Setup.exe)
+[Download V380Capture-Setup.exe](https://github.com/torrefrancae/v380-capture/releases/latest/download/V380Capture-Setup.exe)
 
 ## If the browser blocks the download
 
@@ -15,7 +15,7 @@ Edge and Chrome often stop an installer that is not a commonly downloaded, signe
 In **Edge**:
 
 1. Open the download bar.
-2. Click the three dots next to `V380SdSync-Setup.exe`.
+2. Click the three dots next to `V380Capture-Setup.exe`.
 3. Choose **Keep**.
 4. If a second prompt appears, choose **Keep anyway**.
 
@@ -46,14 +46,15 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 
 ## Setup
 
-1. Run `V380SdSync-Setup.exe`. It does not ask for an administrator password.
-2. Setup stays open while the program starts. The first start can take a minute. The browser opens `http://<this-computer-name>:8787` only after that page answers. You do not type that address. `http://127.0.0.1:8787` still opens the same page.
+1. Run `V380Capture-Setup.exe`. It does not ask for an administrator password.
+2. Setup stays open while the program starts. The first start can take a minute. The browser opens `http://localhost:8787` only after that page answers. You do not type that address. `http://127.0.0.1:8787` still opens the same page.
 3. Click **Find on network** and select the camera. **Scan V380** is only for a PC that already has the V380 app installed and signed in.
-4. Enter the **username** and **password** you set in the phone app. Use that same login here.
-5. Click **Save camera**, or click **Start download**. Starting a download saves the camera on this PC.
-6. The page shows the clips as icons so many videos fit on one screen. **List** is one row per clip. Only one day is open at a time. The newest day starts open, and opening another day closes the one that was open.
-7. An older local copy is deleted only when a new video is saved, one in and one out. Open **Settings** to keep a different number of minutes, hours, days, weeks, or months, then click **Apply keep**. The default is 30 days. Clear the number to keep every saved video. The camera SD card is not changed.
+4. Enter the **username** and **password** you set in the phone app.
+5. Click **Save camera**, or click **Start download**.
+6. Use **Live** for the current picture. Top right cycles **Record off**, **Record always** (5-minute clips), and **Record motion** (records while there is movement, stops 10 seconds after motion ends).
+7. **Files** shows Icons or List. **Streamed** and **Motion** badges mark live-saved clips. **Download** and **Delete** sit on each still.
+8. Open **Settings** to change how long local videos are kept, then **Apply keep**. The default is 30 days. The camera SD card is not changed.
 
-The next time, choose the camera under **Saved cameras**. **Live** shows the camera's current picture. When that picture is three views stacked together, Vertical, Horizontal, Focus, and Pair arrange them. A refresh keeps the layout. Maximize fills the browser window, and in that view the layout choices sit at the bottom right. Live plays in the page, and Maximize only makes that picture larger. Each saved clip shows a still instead of its file name. **Icons** is the default, and **List** keeps the row of details. If the picture stalls, the page opens it again, and the page reloads once an hour. Closing the page leaves the download running. **Pause** holds it, and **Play** continues from the clips already saved.
+The next time, choose the camera under **Saved cameras**. Closing the page leaves downloads and the record mode running. **Pause** holds a download, and **Play** continues from the clips already saved.
 
-A desktop and Start menu shortcut named **V380 SD Sync** opens the page again.
+A desktop and Start menu shortcut named **V380 Capture** opens the page again.

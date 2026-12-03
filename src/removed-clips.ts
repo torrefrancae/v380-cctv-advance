@@ -7,6 +7,7 @@ import { listClips, resolveClip, resolveOutDir } from "./media.js";
 interface RemovedClip {
   outDir: string;
   file: string;
+  manual?: boolean;
 }
 
 function removedFile(): string {
@@ -35,7 +36,8 @@ function sameDir(left: string, right: string): boolean {
   return resolveOutDir(left) === resolveOutDir(right);
 }
 
-/* Drop a record once the file is back, or once the keep limit includes that clip again. */
+/* Drop a record once the file is back, or once the keep limit includes that clip again.
+   Manual deletes stay blocked so sync does not fetch them again. */
 export function syncRemoved(outDir: string | undefined, now = new Date()): string[] {
   const dir = resolveOutDir(outDir);
   const records = readRecords();
@@ -45,7 +47,8 @@ export function syncRemoved(outDir: string | undefined, now = new Date()): strin
   const next = records.filter((item) => {
     if (!sameDir(item.outDir, dir)) return true;
     const full = resolveClip(dir, item.file);
-    if (full && fs.existsSync(full)) return false;
+    if (full && fs.existsSync(full) && fs.statSync(full).size > 4096) return false;
+    if (item.manual) return true;
     if (cutoff === null) return false;
     const when = clipClock(item.file);
     return Boolean(when && when.getTime() <= cutoff);
@@ -54,25 +57,41 @@ export function syncRemoved(outDir: string | undefined, now = new Date()): strin
   return next.filter((item) => sameDir(item.outDir, dir)).map((item) => item.file);
 }
 
-export function rememberRemoved(outDir: string, files: string[]) {
+export function rememberRemoved(outDir: string, files: string[], manual = false) {
   const dir = resolveOutDir(outDir);
   const records = readRecords();
-  const seen = new Set(records.filter((item) => sameDir(item.outDir, dir)).map((item) => item.file));
   for (const file of files) {
     const normalized = file.replaceAll("\\", "/");
-    if (!/^\d{4}-\d{2}-\d{2}\/\d{6}\.mp4$/.test(normalized) || seen.has(normalized)) continue;
-    records.push({ outDir: dir, file: normalized });
-    seen.add(normalized);
+    if (!/^\d{4}-\d{2}-\d{2}\/\d{6}\.mp4$/.test(normalized)) continue;
+    const existing = records.find((item) => sameDir(item.outDir, dir) && item.file === normalized);
+    if (existing) {
+      if (manual) existing.manual = true;
+      continue;
+    }
+    records.push({ outDir: dir, file: normalized, ...(manual ? { manual: true } : {}) });
   }
   writeRecords(records);
 }
 
 export function listedClips(outDir: string | undefined, now = new Date()) {
-  const removed = new Set(syncRemoved(outDir, now));
+  syncRemoved(outDir, now);
+  const dir = resolveOutDir(outDir);
   const clips = listClips(outDir).map((clip) => ({ ...clip, removed: false }));
-  for (const file of removed) {
-    if (clips.some((clip) => clip.file.replaceAll("\\", "/") === file)) continue;
-    clips.push({ file, bytes: 0, seconds: 0, removed: true });
+  /* Keep-limit auto-deletes stay visible as crossed-out rows so they can be
+     fetched again after the keep window is raised. Manual trash deletes stay
+     off the list (still blocked from re-download via removed.json). */
+  for (const item of readRecords()) {
+    if (!sameDir(item.outDir, dir) || item.manual) continue;
+    if (clips.some((clip) => clip.file.replaceAll("\\", "/") === item.file)) continue;
+    clips.push({
+      file: item.file,
+      bytes: 0,
+      seconds: 0,
+      screens: 0,
+      origin: "download",
+      trigger: null,
+      removed: true,
+    });
   }
   return clips;
 }

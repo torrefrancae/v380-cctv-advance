@@ -22,7 +22,7 @@ page = "http://" & net.ComputerName & ":8787"
 If ready Then
   shell.Run "cmd /c start """" " & page, 0, False
 Else
-  MsgBox "V380 SD Sync is still starting." & vbCrLf & vbCrLf & "Open " & page & " in a moment. Refresh the page if it is not ready yet.", 64, "V380 SD Sync"
+  MsgBox "V380 Capture is still starting." & vbCrLf & vbCrLf & "Open " & page & " in a moment. Refresh the page if it is not ready yet.", 64, "V380 Capture"
 End If
 
 Function PageReady()
