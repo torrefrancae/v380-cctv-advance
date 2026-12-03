@@ -15,9 +15,15 @@ import { saveHumanShot } from "../src/human-shots.js";
 import { readLiveSettings } from "../src/live-settings.js";
 import { resolveOutDir } from "../src/media.js";
 
-const SAMPLE_EVERY_SEC = 1;
 /** One still per recording — first hit wins. */
 const MAX_SHOTS_PER_CLIP = 1;
+
+/** Coarser steps on long clips so CPU TF does not starve the live UI for hours. */
+function sampleStep(duration: number): number {
+  if (duration > 120) return 5;
+  if (duration > 30) return 2;
+  return 1;
+}
 
 function argValue(flag: string): string | undefined {
   const at = process.argv.indexOf(flag);
@@ -102,11 +108,14 @@ async function processClip(
   }
   const shots: string[] = [];
   let checked = 0;
-  for (let t = 0; t < duration && shots.length < MAX_SHOTS_PER_CLIP; t += SAMPLE_EVERY_SEC) {
+  const step = sampleStep(duration);
+  for (let t = 0; t < duration && shots.length < MAX_SHOTS_PER_CLIP; t += step) {
     const jpeg = grabJpeg(full, t);
     checked += 1;
     if (!jpeg) continue;
     const result = await detectHumanInJpegStrict(jpeg, minScore);
+    /* Let the live Node server breathe between CPU-heavy TF frames. */
+    await new Promise((resolve) => setTimeout(resolve, 30));
     if (!result.found) continue;
     const at = new Date(start.getTime() + t * 1000);
     const saved = saveHumanShot(outDir, jpeg, result.score, at);
@@ -116,6 +125,11 @@ async function processClip(
 }
 
 async function main() {
+  try {
+    if (typeof process.setPriority === "function") process.setPriority(15);
+  } catch {
+    /* best-effort niceness only */
+  }
   const day = (argValue("--day") || new Date().toISOString().slice(0, 10)).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Use --day YYYY-MM-DD");
   const outDir = resolveOutDir(argValue("--outDir") || process.env.V380_OUT_DIR || "");
