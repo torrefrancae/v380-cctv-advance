@@ -355,7 +355,12 @@
     .workspace.full #viewer video,
     .workspace.watching.live.full #viewer img { flex: 1 1 0; width: 100%; height: 100%; min-height: 0; max-height: none; object-fit: contain; background: #111; }
     .workspace.full #player { position: absolute; left: 0; right: 0; top: 56px; bottom: 0; width: 100%; height: auto; max-height: none; object-fit: contain; }
-    .workspace.full.clip-layout #player.clip-source { position: fixed; left: -10000px; top: 0; width: 640px; height: auto; max-height: none; }
+    /* Keep the source video in-viewport (tiny/opacity) so Chromium still decodes frames for canvas paint. */
+    .workspace.full.clip-layout #player.clip-source {
+      position: fixed; left: 0; top: 0; z-index: 0;
+      width: 320px; height: 180px; max-height: none; opacity: 0.01;
+      pointer-events: none;
+    }
     .workspace.full.clip-layout #live-split { bottom: 72px; }
     #clip-controls { display: none; }
     .workspace.full.clip-layout #clip-controls:not([hidden]) { display: flex; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; align-items: center; gap: 10px; width: min(760px, 86%); padding: 8px 12px; border-radius: 999px; background: rgba(17, 17, 17, 0.78); }
@@ -592,7 +597,7 @@
             <legend>Human detect</legend>
             <div class="field">
               <label for="humanDetectEnabled">Detection</label>
-              <p class="field-hint">When motion is above the minimum percent, run a low-res person check on the live picture. If a person is found, keep the clip immediately — no minimum-seconds wait.</p>
+              <p class="field-hint">When motion is above the minimum percent, run a low-res person check on the live picture. If a person is found, keep the clip immediately  -  no minimum-seconds wait.</p>
               <select id="humanDetectEnabled" name="humanDetectEnabled">
                 <option value="on" selected>On (default)</option>
                 <option value="off">Off</option>
@@ -1425,7 +1430,7 @@
       return Math.max(0, Number(best.p) || 0);
     }
 
-    /* Running seconds above min% up to playhead — same gap rules as live qualify. */
+    /* Running seconds above min% up to playhead  -  same gap rules as live qualify. */
     function motionQualifiedSecondsAt(ms, minP) {
       const graph = Array.isArray(motionEntry?.graph) ? motionEntry.graph : [];
       if (!graph.length) return 0;
@@ -1571,13 +1576,23 @@
     }
 
     function paintClip() {
-      paintPanes(player);
+      if (player.readyState >= 2 && player.videoWidth > 0) paintPanes(player);
       clipPaint = requestAnimationFrame(paintClip);
     }
 
     function startClipPaint() {
       stopClipPaint();
       clipPaint = requestAnimationFrame(paintClip);
+    }
+
+    function forcePaintClipFrame() {
+      if (player.readyState >= 2 && player.videoWidth > 0) paintPanes(player);
+    }
+
+    function ensureClipPlaying() {
+      if (!viewingFile || workspace.classList.contains("live")) return;
+      if (player.paused) player.play().catch(() => undefined);
+      forcePaintClipFrame();
     }
 
     function stopPlayer() {
@@ -1587,6 +1602,7 @@
       player.load();
       player.classList.remove("clip-source");
       player.controls = false;
+      player.muted = true;
       workspace.classList.remove("clip-layout");
       playOffset = 0;
       clipDuration = 0;
@@ -2099,12 +2115,13 @@
     }
 
     async function openViewer(file) {
-      const token = ++playToken;
       playAbort?.abort();
       const abort = new AbortController();
       playAbort = abort;
       stopPlayer();
+      /* stopLive() inside showViewer bumps playToken to cancel live reads  -  claim ours after that. */
       showViewer(file);
+      const token = ++playToken;
       if (removedFiles.has(file)) {
         viewerNote.textContent = deletedAge(file);
         clipControls.hidden = true;
@@ -2119,20 +2136,60 @@
       clipDuration = clipSeconds(file);
       playOffset = 0;
       paintTransport();
-      const hide = () => {
+      player.muted = true;
+      player.playsInline = true;
+      player.setAttribute("playsinline", "");
+      player.setAttribute("webkit-playsinline", "");
+      const onReady = () => {
         if (token !== playToken) return;
-        viewerNote.hidden = true;
+        ensureClipPlaying();
+        forcePaintClipFrame();
         paintTransport();
+        if (player.videoWidth > 0) viewerNote.hidden = true;
       };
-      player.addEventListener("loadeddata", hide, { once: true });
-      player.addEventListener("error", () => {
+      player.addEventListener("loadedmetadata", onReady);
+      player.addEventListener("loadeddata", onReady);
+      player.addEventListener("canplay", onReady);
+      player.addEventListener("playing", onReady);
+      const onError = () => {
         if (token !== playToken) return;
         viewerNote.hidden = false;
         viewerNote.textContent = "Could not open the clip.";
+      };
+      player.addEventListener("error", onError, { once: true });
+      const startClip = () => {
+        if (token !== playToken) return;
+        player.src = playUrl(file, playOffset);
+        player.load();
+        ensureClipPlaying();
+      };
+      startClip();
+      /* Do not reload src here  -  a second /api/play kills the live fMP4 and adds 5–10s. */
+      const watchdog = window.setTimeout(() => {
+        if (token !== playToken) return;
+        if (player.videoWidth > 0 && player.readyState >= 2) {
+          onReady();
+          return;
+        }
+        viewerNote.hidden = false;
+        viewerNote.textContent = "Still opening the clip...";
+        window.setTimeout(() => {
+          if (token !== playToken) return;
+          if (player.videoWidth > 0) onReady();
+          else if (player.error) {
+            viewerNote.hidden = false;
+            viewerNote.textContent = "Could not open the clip.";
+          }
+        }, 12000);
+      }, 8000);
+      abort.signal.addEventListener("abort", () => {
+        window.clearTimeout(watchdog);
+        player.removeEventListener("loadedmetadata", onReady);
+        player.removeEventListener("loadeddata", onReady);
+        player.removeEventListener("canplay", onReady);
+        player.removeEventListener("playing", onReady);
+        stopPlayer();
       }, { once: true });
-      player.src = playUrl(file, 0);
-      player.play().catch(() => undefined);
-      abort.signal.addEventListener("abort", () => stopPlayer(), { once: true });
       void showMotionFor(file);
     }
 
