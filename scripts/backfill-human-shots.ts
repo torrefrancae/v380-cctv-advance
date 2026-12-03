@@ -65,15 +65,41 @@ function grabJpeg(file: string, atSeconds: number): Buffer | null {
   return Buffer.from(result.stdout);
 }
 
+function alreadyHasShot(outDir: string, day: string, name: string, duration: number): boolean {
+  const start = clipStart(day, name);
+  if (!start) return false;
+  const folder = path.join(outDir, day, "humans");
+  if (!fs.existsSync(folder)) return false;
+  const from = start.getTime();
+  const to = from + Math.max(1, duration) * 1000;
+  for (const entry of fs.readdirSync(folder)) {
+    const match = /^(\d{2})(\d{2})(\d{2})(?:-\d+)?\.jpg$/i.exec(entry);
+    if (!match) continue;
+    const at = new Date(
+      start.getFullYear(),
+      start.getMonth(),
+      start.getDate(),
+      Number(match[1]),
+      Number(match[2]),
+      Number(match[3]),
+    ).getTime();
+    if (at >= from && at <= to) return true;
+  }
+  return false;
+}
+
 async function processClip(
   outDir: string,
   day: string,
   name: string,
   minScore: number,
-): Promise<{ file: string; shots: string[]; checked: number }> {
+): Promise<{ file: string; shots: string[]; checked: number; skipped?: boolean }> {
   const full = path.join(outDir, day, name);
   const start = clipStart(day, name) || new Date();
   const duration = Math.max(1, Math.floor(probeSeconds(full)));
+  if (alreadyHasShot(outDir, day, name, duration)) {
+    return { file: `${day}/${name}`, shots: [], checked: 0, skipped: true };
+  }
   const shots: string[] = [];
   let checked = 0;
   for (let t = 0; t < duration && shots.length < MAX_SHOTS_PER_CLIP; t += SAMPLE_EVERY_SEC) {
@@ -101,13 +127,19 @@ async function main() {
   console.log(`backfill day=${day} clips=${clips.length} outDir=${outDir} score>=${minScore}`);
   warmHumanDetect();
   let saved = 0;
+  let skipped = 0;
   for (const name of clips) {
     const result = await processClip(outDir, day, name, minScore);
+    if (result.skipped) {
+      skipped += 1;
+      console.log(`${result.file} skip=already-has-shot`);
+      continue;
+    }
     saved += result.shots.length;
     console.log(`${result.file} frames=${result.checked} shots=${result.shots.length}`);
     for (const line of result.shots) console.log(`  ${line}`);
   }
-  console.log(`done saved=${saved}`);
+  console.log(`done saved=${saved} skipped=${skipped}`);
 }
 
 main().catch((error) => {
