@@ -909,14 +909,6 @@
         mark.textContent = liveKind === "motion" ? "Motion" : "Streamed";
         button.append(mark);
       }
-      const views = screenCountFor(file);
-      if (views >= 2 && !live) {
-        const split = document.createElement("span");
-        split.className = "shot-split" + (liveKind ? " with-streamed" : "");
-        split.title = views + " generated view files sit beside this clip in a .screens folder. Those files have a camera mark in the corner.";
-        split.textContent = "Split " + views;
-        button.append(split);
-      }
       button.addEventListener("click", () => openViewer(file));
       return button;
     }

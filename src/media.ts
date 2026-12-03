@@ -29,13 +29,8 @@ export interface SavedClip {
   trigger: LiveTrigger | null;
 }
 
-export function screenViews(clip: string): number {
-  try {
-    const ready = JSON.parse(fs.readFileSync(path.join(screensBeside(clip), "ready.json"), "utf8")) as { screens?: number };
-    return (ready.screens ?? 0) >= 2 ? Number(ready.screens) : 0;
-  } catch {
-    return 0;
-  }
+export function screenViews(_clip: string): number {
+  return 0;
 }
 
 function screensBeside(clip: string): string {
