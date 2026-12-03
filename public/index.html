@@ -369,12 +369,6 @@
     .workspace.watching.human:not(.full) #human-view {
       display: block; width: 100%; max-height: min(70vh, 720px); object-fit: contain; background: #111; border-radius: 8px;
     }
-    /* Tall stacked stills — show the full frame in Humans thumbs, not a 16:9 crop. */
-    #explorer.icons .file.human-shot .shot {
-      aspect-ratio: 16 / 27;
-      object-fit: contain;
-      background: #111;
-    }
     .workspace.full.clip-layout #live-split { bottom: 72px; }
     #clip-controls { display: none; }
     .workspace.full.clip-layout #clip-controls:not([hidden]) { display: flex; position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 7; align-items: center; gap: 10px; width: min(760px, 86%); padding: 8px 12px; border-radius: 999px; background: rgba(17, 17, 17, 0.78); }
@@ -3045,7 +3039,7 @@
 
     function humanTile(file) {
       const tile = document.createElement("div");
-      tile.className = "file human-shot" + (file === viewingFile ? " playing" : "");
+      tile.className = "file" + (file === viewingFile ? " playing" : "");
       tile.dataset.file = file;
       const wrap = document.createElement("div");
       wrap.className = "thumb-wrap";
