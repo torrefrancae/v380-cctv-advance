@@ -363,11 +363,17 @@
     }
     .workspace.full.clip-layout.human #human-view.human-source {
       position: fixed; left: 0; top: 0; z-index: 0;
-      width: 320px; height: 180px; max-height: none; opacity: 0.01;
+      width: 640px; height: auto; max-height: none; opacity: 0.01;
       pointer-events: none;
     }
     .workspace.watching.human:not(.full) #human-view {
       display: block; width: 100%; max-height: min(70vh, 720px); object-fit: contain; background: #111; border-radius: 8px;
+    }
+    /* Tall stacked stills — show the full frame in Humans thumbs, not a 16:9 crop. */
+    #explorer.icons .file.human-shot .shot {
+      aspect-ratio: 16 / 27;
+      object-fit: contain;
+      background: #111;
     }
     .workspace.full.clip-layout #live-split { bottom: 72px; }
     #clip-controls { display: none; }
@@ -1689,8 +1695,13 @@
 
     function paintPanes(frame) {
       const video = "videoWidth" in frame;
-      const width = video ? frame.videoWidth : frame.width;
-      const height = video ? frame.videoHeight : frame.height;
+      /* HTMLImageElement.width/height follow CSS box size — use natural pixels for crops. */
+      const width = video
+        ? frame.videoWidth
+        : (frame.naturalWidth || frame.width || 0);
+      const height = video
+        ? frame.videoHeight
+        : (frame.naturalHeight || frame.height || 0);
       if (width < 1 || height < 3) return;
       const sliceHeight = height / 3;
       livePanes.forEach((canvas, index) => {
@@ -3034,7 +3045,7 @@
 
     function humanTile(file) {
       const tile = document.createElement("div");
-      tile.className = "file" + (file === viewingFile ? " playing" : "");
+      tile.className = "file human-shot" + (file === viewingFile ? " playing" : "");
       tile.dataset.file = file;
       const wrap = document.createElement("div");
       wrap.className = "thumb-wrap";
