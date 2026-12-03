@@ -90,6 +90,8 @@ export function listedClips(outDir: string | undefined, now = new Date()) {
       screens: 0,
       origin: "download",
       trigger: null,
+      humanDetected: false,
+      humanScore: 0,
       removed: true,
     });
   }

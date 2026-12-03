@@ -27,6 +27,8 @@ export interface SavedClip {
   screens: number;
   origin: ClipOrigin;
   trigger: LiveTrigger | null;
+  humanDetected: boolean;
+  humanScore: number;
 }
 
 export function screenViews(_clip: string): number {
@@ -108,6 +110,8 @@ export function listClips(outDir: string | undefined): SavedClip[] {
         screens: screenViews(full),
         origin: meta.origin,
         trigger: meta.trigger,
+        humanDetected: meta.humanDetected,
+        humanScore: meta.humanScore,
       });
     }
   }

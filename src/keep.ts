@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { appRoot } from "./app-root.js";
+import { removeCctvClip } from "./cctv-day.js";
 import { resolveOutDir } from "./media.js";
 
 export const KEEP_UNITS = ["minutes", "hours", "days", "weeks", "months"] as const;
@@ -139,6 +140,7 @@ export function pruneKept(keep: Keep, now: Date, activeFile = "", limit = 1): st
 function deleteClip(folder: string, key: string): boolean {
   const name = key.slice(key.indexOf("/") + 1);
   const stem = name.replace(/\.mp4$/, "");
+  const day = key.slice(0, 10);
   let removed = false;
   for (const file of [`${stem}.mp4`, `${stem}.h265`, `${stem}.partial.mp4`, `${stem}.origin.json`]) {
     try {
@@ -158,6 +160,7 @@ function deleteClip(folder: string, key: string): boolean {
   } catch {
     /* Leave screen copies that are still open. */
   }
+  if (removed) removeCctvClip(folder, day, key);
   return removed;
 }
 

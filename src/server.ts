@@ -8,11 +8,13 @@ import { ensureFfmpeg, ffmpegStatus } from "./ffmpeg-setup.js";
 import { recentDays, runSync, type SyncEvent } from "./job.js";
 import { discover, login, type CameraConfig } from "./session.js";
 import { cancelPreview, clipInfo, dayFolder, pipeDownload, pipeFile, previewFile, previewStatus, resolveClip, resolveDownload, resolveOutDir } from "./media.js";
+import { readCctvDay } from "./cctv-day.js";
 import { clearDuty, msUntilThreeAm, readDuty, writeDuty } from "./duty.js";
 import { SD_SYNC_ENABLED } from "./features.js";
 import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, writeKeep } from "./keep.js";
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
-import { applyLiveRecordPreference, liveMotionPercent, stopLive, streamLive } from "./live.js";
+import { lastHumanDetect, warmHumanDetect } from "./human-detect.js";
+import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, stopLive, streamLive } from "./live.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
 import { ensureThumb } from "./thumb.js";
@@ -272,6 +274,13 @@ const server = http.createServer(async (req, res) => {
       send(res, 200, { clips: listedClips(url.searchParams.get("outDir") ?? undefined) });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/cctv") {
+      const day = (url.searchParams.get("day") || "").trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Use a day like 2026-12-03");
+      const outDir = resolveOutDir(url.searchParams.get("outDir") ?? undefined);
+      send(res, 200, readCctvDay(path.join(outDir, day), day));
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/play") {
       await ensureFfmpeg();
       const start = Number(url.searchParams.get("start"));
@@ -373,6 +382,13 @@ const server = http.createServer(async (req, res) => {
         liveMotionSensitivity: readLiveSettings().motionSensitivity,
         liveMotionMinPercent: readLiveSettings().motionMinPercent,
         liveMotionMinSeconds: readLiveSettings().motionMinSeconds,
+        liveMotionHoldSeconds: readLiveSettings().motionHoldSeconds,
+        liveMotionHoldPercent: readLiveSettings().motionHoldPercent,
+        liveHumanDetectEnabled: readLiveSettings().humanDetectEnabled,
+        liveHumanDetectMinScore: readLiveSettings().humanDetectMinScore,
+        liveHumanDetected: live.humanDetected || liveHumanDetect().found,
+        liveHumanScore: Math.max(live.humanScore || 0, liveHumanDetect().score || 0),
+        liveHumanReady: liveHumanDetect().ready || lastHumanDetect().ready,
         liveSegmentSeconds: LIVE_SEGMENT_SECONDS,
         sdSyncEnabled: SD_SYNC_ENABLED,
       });
@@ -457,7 +473,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/live/stop") {
-      stopLive();
+      /* Browsers abort their own /api/live copy. Keep the shared camera pull for other viewers. */
       send(res, 200, { ok: true });
       return;
     }
@@ -470,6 +486,10 @@ const server = http.createServer(async (req, res) => {
         motionSensitivity: settings.motionSensitivity,
         motionMinPercent: settings.motionMinPercent,
         motionMinSeconds: settings.motionMinSeconds,
+        motionHoldSeconds: settings.motionHoldSeconds,
+        motionHoldPercent: settings.motionHoldPercent,
+        humanDetectEnabled: settings.humanDetectEnabled,
+        humanDetectMinScore: settings.humanDetectMinScore,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
       });
       return;
@@ -481,6 +501,10 @@ const server = http.createServer(async (req, res) => {
         motionSensitivity?: number;
         motionMinPercent?: number;
         motionMinSeconds?: number;
+        motionHoldSeconds?: number;
+        motionHoldPercent?: number;
+        humanDetectEnabled?: boolean;
+        humanDetectMinScore?: number;
       };
       if (
         body.mode === undefined
@@ -488,11 +512,16 @@ const server = http.createServer(async (req, res) => {
         && body.motionSensitivity === undefined
         && body.motionMinPercent === undefined
         && body.motionMinSeconds === undefined
+        && body.motionHoldSeconds === undefined
+        && body.motionHoldPercent === undefined
+        && body.humanDetectEnabled === undefined
+        && body.humanDetectMinScore === undefined
       ) {
         throw new Error("Send mode, enabled, or a motion threshold");
       }
       const saved = writeLiveSettings(body);
       await applyLiveRecordPreference();
+      if (saved.humanDetectEnabled && saved.mode === "motion") warmHumanDetect();
       const live = liveRecordStatus(resolveOutDir(undefined));
       send(res, 200, {
         ok: true,
@@ -501,11 +530,17 @@ const server = http.createServer(async (req, res) => {
         motionSensitivity: saved.motionSensitivity,
         motionMinPercent: saved.motionMinPercent,
         motionMinSeconds: saved.motionMinSeconds,
+        motionHoldSeconds: saved.motionHoldSeconds,
+        motionHoldPercent: saved.motionHoldPercent,
+        humanDetectEnabled: saved.humanDetectEnabled,
+        humanDetectMinScore: saved.humanDetectMinScore,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
         liveRecording: live.recording,
         liveFile: live.file,
         liveBytes: live.bytes,
         liveMotion: live.motion,
+        liveHumanDetected: live.humanDetected,
+        liveHumanScore: live.humanScore,
       });
       return;
     }

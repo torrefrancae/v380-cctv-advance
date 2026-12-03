@@ -10,6 +10,10 @@ export interface LiveSettings {
   motionSensitivity: number;
   motionMinPercent: number;
   motionMinSeconds: number;
+  motionHoldSeconds: number;
+  motionHoldPercent: number;
+  humanDetectEnabled: boolean;
+  humanDetectMinScore: number;
 }
 
 function settingsFile(): string {
@@ -35,6 +39,10 @@ export function defaultLiveSettings(): LiveSettings {
     motionSensitivity: 2,
     motionMinPercent: 2,
     motionMinSeconds: 4,
+    motionHoldSeconds: 10,
+    motionHoldPercent: 0.5,
+    humanDetectEnabled: true,
+    humanDetectMinScore: 0.45,
   };
 }
 
@@ -47,6 +55,17 @@ export function readLiveSettings(): LiveSettings {
       motionSensitivity: clamp(saved.motionSensitivity ?? defaults.motionSensitivity, defaults.motionSensitivity, 0, 100),
       motionMinPercent: clamp(saved.motionMinPercent ?? defaults.motionMinPercent, defaults.motionMinPercent, 0.1, 100),
       motionMinSeconds: clamp(saved.motionMinSeconds ?? defaults.motionMinSeconds, defaults.motionMinSeconds, 1, 300),
+      motionHoldSeconds: clamp(saved.motionHoldSeconds ?? defaults.motionHoldSeconds, defaults.motionHoldSeconds, 1, 120),
+      motionHoldPercent: clamp(saved.motionHoldPercent ?? defaults.motionHoldPercent, defaults.motionHoldPercent, 0.1, 100),
+      humanDetectEnabled: typeof saved.humanDetectEnabled === "boolean"
+        ? saved.humanDetectEnabled
+        : defaults.humanDetectEnabled,
+      humanDetectMinScore: clamp(
+        saved.humanDetectMinScore ?? defaults.humanDetectMinScore,
+        defaults.humanDetectMinScore,
+        0.1,
+        0.95,
+      ),
     };
   } catch {
     return defaults;
@@ -74,6 +93,18 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     motionMinSeconds: patch.motionMinSeconds === undefined
       ? current.motionMinSeconds
       : clamp(patch.motionMinSeconds, current.motionMinSeconds, 1, 300),
+    motionHoldSeconds: patch.motionHoldSeconds === undefined
+      ? current.motionHoldSeconds
+      : clamp(patch.motionHoldSeconds, current.motionHoldSeconds, 1, 120),
+    motionHoldPercent: patch.motionHoldPercent === undefined
+      ? current.motionHoldPercent
+      : clamp(patch.motionHoldPercent, current.motionHoldPercent, 0.1, 100),
+    humanDetectEnabled: typeof patch.humanDetectEnabled === "boolean"
+      ? patch.humanDetectEnabled
+      : current.humanDetectEnabled,
+    humanDetectMinScore: patch.humanDetectMinScore === undefined
+      ? current.humanDetectMinScore
+      : clamp(patch.humanDetectMinScore, current.humanDetectMinScore, 0.1, 0.95),
   };
   const dest = settingsFile();
   fs.mkdirSync(path.dirname(dest), { recursive: true });

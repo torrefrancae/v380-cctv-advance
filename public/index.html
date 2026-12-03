@@ -28,8 +28,9 @@
     .workspace.watching .remark,
     .workspace.watching .reveal,
     .workspace.watching .cols > :not(:first-child),
-    .workspace.watching .day-head > :not(:first-child),
+    .workspace.watching .day-head > :not(:first-child):not(.day-actions),
     .workspace.watching .file > :not(:first-child) { display: none; }
+    .workspace.watching .day-head .day-actions .reveal { display: none; }
     .workspace.watching.live { grid-template-columns: 280px minmax(0, 1fr); }
     .workspace.watching.live #panel { display: none; }
     .workspace.watching.live #viewer img { max-height: calc(100vh - 120px); }
@@ -57,7 +58,9 @@
     .fold { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .fold span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mark { width: 14px; text-align: center; color: #8a8175; }
-    .reveal { padding: 4px 10px; font-size: 13px; }
+    .reveal, .day-hide { padding: 4px 10px; font-size: 13px; }
+    .day-hide[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    .day-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
     .file { margin: 0; padding: 5px 8px 5px 30px; border-radius: 8px; }
     .file:hover, .file.playing { background: #f7f1e7; }
     .file.playing { background: #fff4e8; }
@@ -66,9 +69,43 @@
     .shot, .shot-empty { width: 128px; height: 72px; object-fit: cover; border-radius: 8px; background: #1a1d21; display: block; }
     .shot-time { font-size: 12px; color: #5c564c; font-variant-numeric: tabular-nums; }
     .workspace.watching .shot, .workspace.watching .shot-empty { width: 100%; height: auto; aspect-ratio: 16 / 9; }
-    .browse { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
-    .browse button { padding: 6px 10px; font-size: 13px; }
-    .browse button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    .browse { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; align-items: center; }
+    .browse > button { padding: 6px 10px; font-size: 13px; }
+    .tool-menu { position: relative; display: flex; margin: 0; }
+    .tool-menu > button.menu-toggle { padding: 6px 12px; font-size: 13px; }
+    .tool-menu .menu-list {
+      display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 8;
+      flex-direction: column; gap: 4px; min-width: 148px; padding: 6px;
+      background: #fff; border: 1px solid var(--line); border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(26, 29, 33, 0.12);
+    }
+    .tool-menu.open .menu-list { display: flex; }
+    .tool-menu .menu-list button {
+      width: 100%; text-align: left; border-radius: 8px; padding: 8px 12px; font-size: 13px;
+      background: #e8edf2; color: #1a1d21;
+    }
+    .tool-menu .menu-list button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    .workspace.full .tool-menu .menu-list {
+      top: auto; bottom: calc(100% + 6px); left: 0; right: auto;
+      background: rgba(17, 17, 17, 0.92); border: 0; z-index: 40;
+    }
+    .workspace.full .tool-menu .menu-list button { background: transparent; color: #fff; }
+    .workspace.full .tool-menu .menu-list button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    .workspace.full #live-layouts {
+      position: fixed; left: 16px; bottom: 16px; z-index: 40;
+      margin: 0; pointer-events: auto;
+    }
+    .workspace.full #live-layouts .menu-toggle {
+      display: inline-flex; pointer-events: auto;
+      background: rgba(17, 17, 17, 0.78); color: #fff;
+    }
+    .workspace.full #live-layouts.open .menu-list {
+      display: flex; position: absolute; left: 0; right: auto;
+      top: auto; bottom: calc(100% + 8px);
+      min-width: 168px; max-height: min(70vh, 420px); overflow: auto;
+      background: rgba(17, 17, 17, 0.94); border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
     body.dense main { max-width: none; padding: 10px 12px 16px; }
     body.dense h1 { font-size: 18px; margin: 0; }
     body.dense .lead { display: none; }
@@ -87,6 +124,8 @@
     #explorer.icons .day-head .when,
     #explorer.icons .day-head .remark,
     #explorer.icons .day-head .progress { display: none; }
+    #explorer.icons .day-head .day-actions { margin-left: auto; }
+    .workspace.watching #explorer.icons .day-head .day-actions { display: flex; }
     #panel, #explorer, #explorer .day, #explorer.icons .hour { min-width: 0; }
     #explorer.icons .hour-head { font-size: 13px; }
     #explorer.icons .tiles { display: flex; flex-wrap: nowrap; gap: 6px; margin: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; padding-bottom: 4px; }
@@ -129,19 +168,36 @@
     #explorer.icons .shot-length { position: absolute; right: 4px; top: 4px; padding: 0 4px; border-radius: 4px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; line-height: 1.5; }
     #explorer.icons .shot-badge { position: absolute; right: 4px; top: 4px; padding: 0 4px; border-radius: 4px; background: rgba(184, 67, 31, 0.92); color: #fff; font-size: 11px; }
     #explorer.icons .shot-split { position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 4px; background: rgba(184, 67, 31, 0.92); color: #fff; font-size: 11px; line-height: 1.5; }
+    #explorer.icons .shot-marks {
+      position: absolute; left: 4px; top: 4px; z-index: 2;
+      display: flex; align-items: center; gap: 4px; max-width: calc(100% - 8px);
+    }
     #explorer.icons .shot-streamed,
-    #explorer.icons .shot-motion { position: absolute; left: 4px; top: 4px; padding: 0 5px; border-radius: 4px; color: #fff; font-size: 11px; line-height: 1.5; }
+    #explorer.icons .shot-motion,
+    #explorer.icons .shot-human {
+      padding: 0 5px; border-radius: 4px; color: #fff; font-size: 11px; line-height: 1.5;
+    }
     #explorer.icons .shot-streamed { background: rgba(32, 110, 150, 0.92); }
     #explorer.icons .shot-motion { background: rgba(46, 125, 50, 0.92); }
+    #explorer.icons .shot-human {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; padding: 0;
+      background: rgba(32, 110, 150, 0.92);
+    }
+    #explorer.icons .shot-human svg { width: 12px; height: 12px; display: block; fill: currentColor; }
     #explorer.icons .shot-split.with-streamed { top: 24px; }
-    #live-rec {
+    #live-badges {
       position: absolute; top: 12px; right: 12px; z-index: 8;
-      display: none; align-items: center; gap: 8px;
-      padding: 6px 10px; border-radius: 999px;
-      color: #fff; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+      display: none; align-items: center; gap: 6px;
       pointer-events: none;
     }
-    #live-rec[data-on="1"] { display: inline-flex; }
+    #live-badges[data-on="1"] { display: inline-flex; }
+    #live-rec {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 999px;
+      color: #fff; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+    }
+    #live-rec[hidden] { display: none !important; }
     #live-rec[data-kind="motion"][data-ok="0"] { background: rgba(90, 96, 104, 0.92); }
     #live-rec[data-kind="motion"][data-ok="1"] { background: rgba(160, 28, 28, 0.92); }
     #live-rec[data-kind="always"] { background: rgba(32, 110, 150, 0.92); }
@@ -150,12 +206,19 @@
       box-shadow: 0 0 0 0 rgba(255,255,255,0.7);
       animation: live-rec-pulse 1.2s ease-out infinite;
     }
+    #live-human {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border-radius: 999px;
+      background: rgba(32, 110, 150, 0.92); color: #fff;
+    }
+    #live-human[hidden] { display: none !important; }
+    #live-human svg { width: 16px; height: 16px; display: block; fill: currentColor; }
     @keyframes live-rec-pulse {
       0% { box-shadow: 0 0 0 0 rgba(255,255,255,0.55); }
       70% { box-shadow: 0 0 0 8px rgba(255,255,255,0); }
       100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); }
     }
-    .workspace.full #live-rec { top: 16px; right: 16px; }
+    .workspace.full #live-badges { top: 16px; right: 16px; }
     #explorer.icons .file.playing .shot, #explorer.icons .file.playing .shot-empty { outline: 2px solid var(--accent); outline-offset: 1px; }
     .workspace.watching:has(#explorer.icons) .file > :not(:first-child) { display: block; }
     .file.removed button.text, .file.removed .when { color: #8a8175; text-decoration: line-through; text-decoration-thickness: 1.5px; }
@@ -215,17 +278,7 @@
     .status { min-height: 1.2em; margin: 12px 0 0; color: #7a3b22; font-weight: 600; }
     #viewer video, #viewer img { width: 100%; max-height: 70vh; background: #111; border-radius: 10px; object-fit: contain; }
     #viewer { position: relative; }
-    #live-layouts { position: relative; display: flex; margin: 0; }
     #live-layouts[hidden] { display: none; }
-    #live-layout-menu { padding: 8px 12px; }
-    #live-layout-list { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; flex-direction: column; gap: 4px; min-width: 148px; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(26, 29, 33, 0.12); }
-    #live-layouts.open #live-layout-list { display: flex; }
-    #live-layout-list button { width: 100%; text-align: left; border-radius: 8px; padding: 8px 12px; }
-    #live-layout-list button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-    .workspace.full #live-layouts { position: static; margin-right: auto; pointer-events: auto; z-index: 6; }
-    .workspace.full #live-layout-menu { display: none; }
-    .workspace.full #live-layout-list { display: flex; position: static; flex-direction: row; gap: 6px; min-width: 0; padding: 6px; background: rgba(17, 17, 17, 0.72); border: 0; border-radius: 999px; box-shadow: none; }
-    .workspace.full #live-layout-list button { width: auto; padding: 8px 12px; }
     #live-split { display: grid; gap: 8px; width: 100%; height: min(70vh, 520px); min-height: 180px; }
     #live-split.layout-row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
     #live-split.layout-stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
@@ -234,7 +287,9 @@
     #live-split.layout-pair .pane { width: 100%; aspect-ratio: 16 / 9; }
     #live-split.layout-pair .pane:nth-child(3) { width: min(420px, 36%); justify-self: center; }
     #live-split.layout-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
-    #live-split.layout-grid .pane:nth-child(3) { grid-column: 1 / span 2; width: calc(50% - 4px); justify-self: center; }
+    #live-split.layout-grid .pane:nth-child(1) { grid-column: 1; grid-row: 1; }
+    #live-split.layout-grid .pane:nth-child(2) { grid-column: 2; grid-row: 1; }
+    #live-split.layout-grid .pane:nth-child(3) { grid-column: 1 / span 2; grid-row: 2; width: 100%; justify-self: stretch; }
     #live-split .pane { position: relative; min-width: 0; min-height: 0; }
     #live-split canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: #111; border-radius: 10px; display: block; }
     #live-split.layout-focus .pane, #live-split.layout-focus canvas { cursor: pointer; }
@@ -344,15 +399,26 @@
           <div id="shot-size" class="browse" hidden>
             <button type="button" id="shot-minus" class="secondary" aria-label="Smaller">-</button>
             <button type="button" id="shot-plus" class="secondary" aria-label="Larger">+</button>
-            <button type="button" id="shot-small" class="secondary" aria-pressed="false">Small</button>
-            <button type="button" id="shot-medium" class="secondary" aria-pressed="false">Medium</button>
-            <button type="button" id="shot-large" class="secondary" aria-pressed="true">Large</button>
+            <div id="shot-menu" class="tool-menu">
+              <button type="button" id="shot-menu-toggle" class="secondary menu-toggle" aria-haspopup="listbox" aria-expanded="false">Large</button>
+              <div id="shot-menu-list" class="menu-list" role="listbox">
+                <button type="button" data-size="small" aria-pressed="false">Small</button>
+                <button type="button" data-size="medium" aria-pressed="false">Medium</button>
+                <button type="button" data-size="large" aria-pressed="true">Large</button>
+              </div>
+            </div>
           </div>
           <div class="actions">
             <div id="browse" class="browse" hidden>
-              <button type="button" id="browse-icons" class="secondary" aria-pressed="true">Icons</button>
-              <button type="button" id="browse-list" class="secondary" aria-pressed="false">List</button>
-              <button type="button" id="browse-sort" class="secondary">Newest</button>
+              <div id="browse-menu" class="tool-menu">
+                <button type="button" id="browse-menu-toggle" class="secondary menu-toggle" aria-haspopup="listbox" aria-expanded="false">Icons · Newest</button>
+                <div id="browse-menu-list" class="menu-list" role="listbox">
+                  <button type="button" data-browse="icons" aria-pressed="true">Icons</button>
+                  <button type="button" data-browse="list" aria-pressed="false">List</button>
+                  <button type="button" data-sort="newest" aria-pressed="true">Newest</button>
+                  <button type="button" data-sort="oldest" aria-pressed="false">Oldest</button>
+                </div>
+              </div>
             </div>
             <button type="button" id="pause" class="secondary" hidden>Pause</button>
           </div>
@@ -461,6 +527,29 @@
             <input id="motionMinSeconds" name="motionMinSeconds" type="number" min="1" max="300" step="1" value="4">
           </div>
           <div class="field">
+            <label for="motionHoldSeconds">Motion continue seconds</label>
+            <p class="field-hint">After motion drops below the minimum percent, keep recording for this many more seconds, then cut. Default 10.</p>
+            <input id="motionHoldSeconds" name="motionHoldSeconds" type="number" min="1" max="120" step="1" value="10">
+          </div>
+          <div class="field">
+            <label for="motionHoldPercent">Motion continue percent</label>
+            <p class="field-hint">While that continue window is open, motion above this softer percent resets the continue timer. It does not start a new clip. Default 0.5.</p>
+            <input id="motionHoldPercent" name="motionHoldPercent" type="number" min="0.1" max="100" step="0.1" value="0.5">
+          </div>
+          <div class="field">
+            <label for="humanDetectEnabled">Human detect (low quality)</label>
+            <p class="field-hint">When motion is above the minimum percent, run a low-res person check on the live picture. If a person is found, keep the clip immediately — no minimum-seconds wait.</p>
+            <select id="humanDetectEnabled" name="humanDetectEnabled">
+              <option value="on" selected>On (default)</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="humanDetectMinScore">Human detect score</label>
+            <p class="field-hint">Minimum person confidence from 0.1 to 0.95. Default 0.45. Lower catches more; higher is stricter.</p>
+            <input id="humanDetectMinScore" name="humanDetectMinScore" type="number" min="0.1" max="0.95" step="0.05" value="0.45">
+          </div>
+          <div class="field">
             <button type="button" id="applyLiveRecord">Apply live recording</button>
           </div>
         </fieldset>
@@ -479,14 +568,14 @@
         <div class="panel-bar">
           <h2 id="viewer-title">Clip</h2>
           <div class="actions">
-            <div id="live-layouts" hidden>
-              <button type="button" id="live-layout-menu" class="secondary" aria-haspopup="listbox" aria-expanded="false">Pair</button>
-              <div id="live-layout-list" role="listbox">
-                <button type="button" class="secondary" data-layout="stack" aria-pressed="false">Vertical</button>
-                <button type="button" class="secondary" data-layout="row" aria-pressed="false">Horizontal</button>
-                <button type="button" class="secondary" data-layout="focus" aria-pressed="false" title="Large view with two small ones on the right. Click a view to swap the large one.">Focus</button>
-                <button type="button" class="secondary" data-layout="pair" aria-pressed="true" title="Two large views with a small one centered below.">Pair</button>
-                <button type="button" class="secondary" data-layout="grid" aria-pressed="false" title="Each view the same size, two across and the third centered below.">Grid</button>
+            <div id="live-layouts" class="tool-menu" hidden>
+              <button type="button" id="live-layout-menu" class="secondary menu-toggle" aria-haspopup="listbox" aria-expanded="false">Pair</button>
+              <div id="live-layout-list" class="menu-list" role="listbox">
+                <button type="button" data-layout="stack" aria-pressed="false">Vertical</button>
+                <button type="button" data-layout="row" aria-pressed="false">Horizontal</button>
+                <button type="button" data-layout="focus" aria-pressed="false" title="Large view with two small ones on the right. Click a view to swap the large one.">Focus</button>
+                <button type="button" data-layout="pair" aria-pressed="true" title="Two large views with a small one centered below.">Pair</button>
+                <button type="button" data-layout="grid" aria-pressed="false" title="Each view the same size, two across and the third centered below.">Grid</button>
               </div>
             </div>
             <button type="button" id="viewer-download" class="secondary" hidden>Download</button>
@@ -496,7 +585,12 @@
         </div>
         <p id="viewer-note" class="note"></p>
         <div id="real-clock" hidden></div>
-        <div id="live-rec" aria-live="polite" hidden><span class="dot" aria-hidden="true"></span><span id="live-rec-text">Motion</span></div>
+        <div id="live-badges" hidden>
+          <div id="live-rec" aria-live="polite" hidden><span class="dot" aria-hidden="true"></span><span id="live-rec-text">Motion</span></div>
+          <div id="live-human" hidden title="Human detected" aria-label="Human detected">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>
+          </div>
+        </div>
         <video id="player"></video>
         <img id="live-view" alt="" hidden>
         <div id="clip-controls" hidden>
@@ -560,53 +654,81 @@
     const clipAt = document.querySelector("#clip-at");
     const clipEnd = document.querySelector("#clip-end");
     const clipRange = document.querySelector("#clip-range");
+    const cctvDays = new Map();
+    let motionEntry = null;
     let playOffset = 0;
     let clipDuration = 0;
     let scrubbing = false;
     const liveView = document.querySelector("#live-view");
     const liveSplit = document.querySelector("#live-split");
+    const liveBadges = document.querySelector("#live-badges");
     const liveRec = document.querySelector("#live-rec");
     const liveRecText = document.querySelector("#live-rec-text");
+    const liveHuman = document.querySelector("#live-human");
     const liveRecordModeField = document.querySelector("#liveRecordMode");
     const motionMinPercentField = document.querySelector("#motionMinPercent");
     const motionMinSecondsField = document.querySelector("#motionMinSeconds");
+    const motionHoldSecondsField = document.querySelector("#motionHoldSeconds");
+    const motionHoldPercentField = document.querySelector("#motionHoldPercent");
+    const humanDetectEnabledField = document.querySelector("#humanDetectEnabled");
+    const humanDetectMinScoreField = document.querySelector("#humanDetectMinScore");
     const applyLiveRecord = document.querySelector("#applyLiveRecord");
     let liveRecTimer = 0;
     let liveRecordMode = "motion";
     let motionMinPercent = 2;
     let motionMinSeconds = 4;
+    let motionHoldSeconds = 10;
+    let motionHoldPercent = 0.5;
+    let humanDetectEnabled = true;
+    let humanDetectMinScore = 0.45;
 
-    function setLiveRec(recording, file, bytes, motion, motionPercent, motionQualified, qualifiedSeconds) {
+    function setHumanBadge(show, score) {
+      if (!liveHuman) return;
+      liveHuman.hidden = !show;
+      if (show) {
+        const pct = Math.round((Number(score) || 0) * 100);
+        liveHuman.title = pct > 0 ? ("Human detected · " + pct + "%") : "Human detected";
+      }
+    }
+
+    function setLiveRec(recording, file, bytes, motion, motionPercent, motionQualified, qualifiedSeconds, humanDetected, humanScore) {
       if (!liveRec) return;
       const show = workspace.classList.contains("live") && !viewer.hidden && (
         (liveRecordMode === "always" && recording) ||
         (liveRecordMode === "motion" && (recording || motion))
       );
+      const kind = liveRecordMode === "motion" ? "motion" : "always";
+      const human = show && kind === "motion" && Boolean(humanDetected);
+      if (liveBadges) {
+        liveBadges.hidden = !show;
+        liveBadges.dataset.on = show ? "1" : "";
+      }
       liveRec.hidden = !show;
-      liveRec.dataset.on = show ? "1" : "";
       if (!show) {
         liveRec.dataset.kind = "";
         liveRec.dataset.ok = "";
         liveRecText.textContent = "";
+        setHumanBadge(false, 0);
         return;
       }
-      const kind = liveRecordMode === "motion" ? "motion" : "always";
-      const ok = kind === "motion" && Boolean(motionQualified);
+      const ok = kind === "motion" && (Boolean(motionQualified) || human);
       liveRec.dataset.kind = kind;
       liveRec.dataset.ok = kind === "motion" ? (ok ? "1" : "0") : "";
-      const label = file ? String(file).split("/").pop().replace(/\.mp4$/i, "") : "";
       const size = Number(bytes) > 0 ? " · " + (Number(bytes) / 1024 / 1024).toFixed(1) + " MB" : "";
       const amount = kind === "motion" && Number(motionPercent) > 0
         ? " " + (Math.round(Number(motionPercent) * 10) / 10) + "%"
         : kind === "motion" ? " 0%" : "";
       const held = kind === "motion"
-        ? " · " + (Math.round((Number(qualifiedSeconds) || 0) * 10) / 10) + "s/" + motionMinSeconds + "s"
+        ? " · " + (Math.round((Number(qualifiedSeconds) || 0) * 10) / 10) + "s"
         : "";
-      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + amount + held + (label ? " · " + label : "") + size;
+      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + amount + held + size;
+      setHumanBadge(human, humanScore);
       liveRec.title = kind === "motion"
-        ? (ok
-          ? "Minimum motion met. This clip will be kept when the burst ends."
-          : "Gray until motion stays above " + motionMinPercent + "% for " + motionMinSeconds + "s. Then it turns red and the clip can be kept.")
+        ? (human
+          ? "Person detected. Clip is kept immediately without waiting for minimum motion seconds."
+          : ok
+            ? "Minimum motion met. This clip will be kept when the burst ends."
+            : "Gray until motion stays above " + motionMinPercent + "% for " + motionMinSeconds + "s, or a person is detected.")
         : "Continuous live recording is saving to disk.";
     }
 
@@ -614,6 +736,10 @@
       if (liveRecordModeField) liveRecordModeField.value = liveRecordMode;
       if (motionMinPercentField) motionMinPercentField.value = String(motionMinPercent);
       if (motionMinSecondsField) motionMinSecondsField.value = String(motionMinSeconds);
+      if (motionHoldSecondsField) motionHoldSecondsField.value = String(motionHoldSeconds);
+      if (motionHoldPercentField) motionHoldPercentField.value = String(motionHoldPercent);
+      if (humanDetectEnabledField) humanDetectEnabledField.value = humanDetectEnabled ? "on" : "off";
+      if (humanDetectMinScoreField) humanDetectMinScoreField.value = String(humanDetectMinScore);
     }
 
     function stopLiveRecPoll() {
@@ -638,6 +764,10 @@
           }
           if (Number(body.liveMotionMinPercent) > 0) motionMinPercent = Number(body.liveMotionMinPercent);
           if (Number(body.liveMotionMinSeconds) > 0) motionMinSeconds = Number(body.liveMotionMinSeconds);
+          if (Number(body.liveMotionHoldSeconds) > 0) motionHoldSeconds = Number(body.liveMotionHoldSeconds);
+          if (Number(body.liveMotionHoldPercent) > 0) motionHoldPercent = Number(body.liveMotionHoldPercent);
+          if (typeof body.liveHumanDetectEnabled === "boolean") humanDetectEnabled = body.liveHumanDetectEnabled;
+          if (Number(body.liveHumanDetectMinScore) > 0) humanDetectMinScore = Number(body.liveHumanDetectMinScore);
           setLiveRec(
             Boolean(body.liveRecording),
             body.liveFile || "",
@@ -646,6 +776,8 @@
             Number(body.liveMotionPercent) || 0,
             Boolean(body.liveMotionQualified),
             Number(body.liveMotionQualifiedSeconds) || 0,
+            Boolean(body.liveHumanDetected),
+            Number(body.liveHumanScore) || 0,
           );
         } catch {
           /* Keep the last badge until the next tick. */
@@ -660,6 +792,10 @@
         const next = liveRecordModeField ? liveRecordModeField.value : "motion";
         const minPercent = Number(motionMinPercentField?.value || motionMinPercent);
         const minSeconds = Number(motionMinSecondsField?.value || motionMinSeconds);
+        const holdSeconds = Number(motionHoldSecondsField?.value || motionHoldSeconds);
+        const holdPercent = Number(motionHoldPercentField?.value || motionHoldPercent);
+        const humanOn = (humanDetectEnabledField?.value || "on") !== "off";
+        const humanScore = Number(humanDetectMinScoreField?.value || humanDetectMinScore);
         applyLiveRecord.disabled = true;
         status.textContent = "Saving live recording mode...";
         try {
@@ -671,6 +807,10 @@
               motionSensitivity: 2,
               motionMinPercent: minPercent,
               motionMinSeconds: minSeconds,
+              motionHoldSeconds: holdSeconds,
+              motionHoldPercent: holdPercent,
+              humanDetectEnabled: humanOn,
+              humanDetectMinScore: humanScore,
             }),
           });
           const body = await response.json();
@@ -678,12 +818,21 @@
           liveRecordMode = body.mode === "off" || body.mode === "always" || body.mode === "motion" ? body.mode : next;
           if (Number(body.motionMinPercent) > 0) motionMinPercent = Number(body.motionMinPercent);
           if (Number(body.motionMinSeconds) > 0) motionMinSeconds = Number(body.motionMinSeconds);
+          if (Number(body.motionHoldSeconds) > 0) motionHoldSeconds = Number(body.motionHoldSeconds);
+          if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
+          if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
+          if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
           paintLiveRecordSettings();
           if (liveRecordMode === "off") status.textContent = "Live recording is off. Live shows no badge.";
           else if (liveRecordMode === "always") status.textContent = "Continuous live recording is on. Live shows a Continuous badge while saving.";
           else {
-            status.textContent = "Motion live recording keeps a clip only if more than "
-              + motionMinPercent + "% motion lasts at least " + motionMinSeconds + " seconds. Shorter bursts are discarded.";
+            status.textContent = "Motion keeps a clip only if more than "
+              + motionMinPercent + "% lasts at least " + motionMinSeconds
+              + "s. After that, " + motionHoldPercent + "%+ resets the "
+              + motionHoldSeconds + "s continue window."
+              + (humanDetectEnabled
+                ? " Human detect is on: a person keeps the clip immediately."
+                : "");
           }
           if (workspace.classList.contains("live")) {
             setLiveRec(
@@ -694,6 +843,8 @@
               Number(body.liveMotionPercent) || 0,
               Boolean(body.liveMotionQualified),
               Number(body.liveMotionQualifiedSeconds) || 0,
+              Boolean(body.liveHumanDetected),
+              Number(body.liveHumanScore) || 0,
             );
           }
         } catch (error) {
@@ -766,16 +917,18 @@
     let shotSize = "large";
     let shotNudge = 0;
     let openDay = null;
+    const dayHideKey = "v380-day-hide";
+    let dayHideCuts = readDayHideCuts();
     const browseBar = document.querySelector("#browse");
-    const browseIcons = document.querySelector("#browse-icons");
-    const browseList = document.querySelector("#browse-list");
-    const browseSort = document.querySelector("#browse-sort");
+    const browseMenu = document.querySelector("#browse-menu");
+    const browseMenuToggle = document.querySelector("#browse-menu-toggle");
+    const browseMenuList = document.querySelector("#browse-menu-list");
     const shotBar = document.querySelector("#shot-size");
     const shotMinus = document.querySelector("#shot-minus");
     const shotPlus = document.querySelector("#shot-plus");
-    const shotSmall = document.querySelector("#shot-small");
-    const shotMedium = document.querySelector("#shot-medium");
-    const shotLarge = document.querySelector("#shot-large");
+    const shotMenu = document.querySelector("#shot-menu");
+    const shotMenuToggle = document.querySelector("#shot-menu-toggle");
+    const shotMenuList = document.querySelector("#shot-menu-list");
     const thumbObserver = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
@@ -976,13 +1129,31 @@
       }
       const liveKind = clipLiveKind(file);
       if (liveKind && !live) {
+        const marks = document.createElement("span");
+        marks.className = "shot-marks";
         const mark = document.createElement("span");
         mark.className = liveKind === "motion" ? "shot-motion" : "shot-streamed";
+        const saved = cctvForFile(file);
+        const human = Boolean(saved?.humanDetected) || Boolean(clipMeta(file)?.humanDetected);
+        const humanScore = Number(saved?.humanScore) || Number(clipMeta(file)?.humanScore) || 0;
         mark.title = liveKind === "motion"
-          ? "Saved when motion was detected on the live stream."
-          : "Saved from continuous live recording, not from the camera SD download.";
-        mark.textContent = liveKind === "motion" ? "Motion" : "Streamed";
-        button.append(mark);
+          ? (saved
+            ? ("Motion clip · " + (saved.qualifiedSeconds || 0) + "s above " + (saved.motionMinPercent || motionMinPercent) + "%. Open it to see the graph.")
+            : "Saved when motion was detected on the live stream. Open it to see the graph when available.")
+          : "Saved from continuous live recording.";
+        mark.textContent = liveKind === "motion" && saved
+          ? ("Motion " + (Math.round((Number(saved.qualifiedSeconds) || 0) * 10) / 10) + "s")
+          : liveKind === "motion" ? "Motion" : "Streamed";
+        marks.append(mark);
+        if (liveKind === "motion" && human) {
+          const icon = document.createElement("span");
+          icon.className = "shot-human";
+          icon.title = "Human detected" + (humanScore > 0 ? (" · " + Math.round(humanScore * 100) + "%") : "");
+          icon.setAttribute("aria-label", "Human detected");
+          icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-4.4 0-8 2.2-8 5v1h16v-1c0-2.8-3.6-5-8-5z"/></svg>';
+          marks.append(icon);
+        }
+        button.append(marks);
       }
       button.addEventListener("click", () => openViewer(file));
       return button;
@@ -1006,6 +1177,109 @@
       const found = clipMeta(file);
       if (!found || found.origin !== "live") return "";
       return found.trigger === "motion" ? "motion" : "streamed";
+    }
+
+    async function loadCctvDay(day) {
+      if (!day) return null;
+      if (cctvDays.has(day)) return cctvDays.get(day);
+      try {
+        const params = new URLSearchParams({ day, outDir: form.outDir.value || "" });
+        const body = await (await fetch("/api/cctv?" + params, { cache: "no-store" })).json();
+        cctvDays.set(day, body);
+        return body;
+      } catch {
+        cctvDays.set(day, null);
+        return null;
+      }
+    }
+
+    function cctvForFile(file) {
+      const day = String(file || "").slice(0, 10);
+      const body = cctvDays.get(day);
+      if (!body || !Array.isArray(body.clips)) return null;
+      return body.clips.find((clip) => clip.file === file || String(clip.file || "").endsWith("/" + String(file).slice(11))) || null;
+    }
+
+    function clearMotionBadge() {
+      motionEntry = null;
+      if (workspace.classList.contains("live")) return;
+      setLiveRec(false, "", 0, false, 0, false, 0);
+    }
+
+    function motionPercentAt(ms) {
+      const graph = Array.isArray(motionEntry?.graph) ? motionEntry.graph : [];
+      if (!graph.length) return 0;
+      let best = graph[0];
+      for (const point of graph) {
+        if ((Number(point.t) || 0) <= ms) best = point;
+        else break;
+      }
+      return Math.max(0, Number(best.p) || 0);
+    }
+
+    /* Running seconds above min% up to playhead — same gap rules as live qualify. */
+    function motionQualifiedSecondsAt(ms, minP) {
+      const graph = Array.isArray(motionEntry?.graph) ? motionEntry.graph : [];
+      if (!graph.length) return 0;
+      let qualifiedMs = 0;
+      let lastQualifyT = -1;
+      for (const point of graph) {
+        const t = Number(point.t) || 0;
+        if (t > ms) break;
+        const p = Number(point.p) || 0;
+        if (p > minP) {
+          if (lastQualifyT >= 0) {
+            const gap = t - lastQualifyT;
+            if (gap > 0 && gap <= 1000) qualifiedMs += gap;
+          }
+          lastQualifyT = t;
+        }
+      }
+      return Math.round(qualifiedMs / 100) / 10;
+    }
+
+    function paintClipMotionBadge() {
+      if (!liveRec || workspace.classList.contains("live") || !viewingFile) return;
+      if (clipLiveKind(viewingFile) !== "motion") {
+        setLiveRec(false, "", 0, false, 0, false, 0);
+        return;
+      }
+      const minP = Number(motionEntry?.motionMinPercent) || motionMinPercent;
+      const minS = Number(motionEntry?.motionMinSeconds) || motionMinSeconds;
+      const totalQual = Number(motionEntry?.qualifiedSeconds) || 0;
+      const at = playOffset + (Number.isFinite(player.currentTime) ? player.currentTime : 0);
+      const ms = Math.max(0, at) * 1000;
+      const percent = motionEntry ? motionPercentAt(ms) : 0;
+      const qual = motionEntry ? motionQualifiedSecondsAt(ms, minP) : 0;
+      const hot = percent > minP;
+      const human = Boolean(motionEntry?.humanDetected) || Boolean(clipMeta(viewingFile)?.humanDetected);
+      const humanScore = Number(motionEntry?.humanScore) || Number(clipMeta(viewingFile)?.humanScore) || 0;
+      if (liveBadges) {
+        liveBadges.hidden = false;
+        liveBadges.dataset.on = "1";
+      }
+      liveRec.hidden = false;
+      liveRec.dataset.kind = "motion";
+      liveRec.dataset.ok = hot || qual >= minS || totalQual >= minS || human ? "1" : "0";
+      const amount = " " + (Math.round(percent * 10) / 10) + "%";
+      const held = " · " + qual + "s";
+      liveRecText.textContent = "Motion" + amount + held;
+      setHumanBadge(human, humanScore);
+      liveRec.title = motionEntry
+        ? (hot
+          ? "Above " + minP + "% here. Running qualify " + qual + "s (need " + minS + "s; clip total " + totalQual + "s)."
+          : "Below " + minP + "% here. Running qualify " + qual + "s (need " + minS + "s; clip total " + totalQual + "s).")
+        : "Motion clip, but no saved motion samples for this file.";
+    }
+
+    async function showMotionFor(file) {
+      clearMotionBadge();
+      if (!file || clipLiveKind(file) !== "motion") return;
+      const day = String(file).slice(0, 10);
+      await loadCctvDay(day);
+      if (viewingFile !== file) return;
+      motionEntry = cctvForFile(file);
+      paintClipMotionBadge();
     }
 
     function downloadUrl(file) {
@@ -1282,11 +1556,15 @@
       if (Number.isInteger(focus) && focus >= 0 && focus < livePanes.length) liveFocus = focus;
       liveSplit.classList.remove("layout-stack", "layout-row", "layout-focus", "layout-pair", "layout-grid");
       liveSplit.classList.add("layout-" + liveLayout);
-      if (liveLayout !== "pair") liveSlots.forEach((slot) => { slot.style.aspectRatio = ""; });
-      let smallRow = 0;
-      liveSlots.forEach((slot, index) => {
+      liveSlots.forEach((slot) => {
+        slot.style.aspectRatio = "";
         slot.style.gridColumn = "";
         slot.style.gridRow = "";
+        slot.style.width = "";
+        slot.style.justifySelf = "";
+      });
+      let smallRow = 0;
+      liveSlots.forEach((slot, index) => {
         slot.classList.toggle("focus", liveLayout === "focus" && index === liveFocus);
         if (liveLayout !== "focus" || index === liveFocus) return;
         smallRow += 1;
@@ -1509,6 +1787,7 @@
       clipEnd.textContent = duration ? playStamp(viewingFile, duration) : playStamp(viewingFile, 0);
       clipPlay.textContent = player.paused ? "Play" : "Pause";
       paintRealClock();
+      paintClipMotionBadge();
     }
 
     function canNativeSeek(target) {
@@ -1577,6 +1856,7 @@
       playAbort?.abort();
       playAbort = null;
       viewingFile = "";
+      clearMotionBadge();
       paintClipNav();
       stopPlayer();
       stopLive();
@@ -1627,6 +1907,7 @@
       player.src = playUrl(file, 0);
       player.play().catch(() => undefined);
       abort.signal.addEventListener("abort", () => stopPlayer(), { once: true });
+      void showMotionFor(file);
     }
 
     function grabLabel(file) {
@@ -1879,12 +2160,38 @@
       const moved = Math.round(Math.abs(shotNudge) * 100);
       shotMinus.textContent = shotNudge < 0 ? "- " + moved + "%" : "-";
       shotPlus.textContent = shotNudge > 0 ? "+ " + moved + "%" : "+";
-      shotSmall.setAttribute("aria-pressed", shotSize === "small" ? "true" : "false");
-      shotMedium.setAttribute("aria-pressed", shotSize === "medium" ? "true" : "false");
-      shotLarge.setAttribute("aria-pressed", shotSize === "large" ? "true" : "false");
-      browseIcons.setAttribute("aria-pressed", browse === "icons" ? "true" : "false");
-      browseList.setAttribute("aria-pressed", browse === "list" ? "true" : "false");
-      browseSort.textContent = recentFirst ? "Newest" : "Oldest";
+      const sizeLabel = shotSize === "small" ? "Small" : shotSize === "medium" ? "Medium" : "Large";
+      if (shotMenuToggle) shotMenuToggle.textContent = sizeLabel;
+      shotMenuList?.querySelectorAll("button[data-size]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.size === shotSize ? "true" : "false");
+      });
+      if (browseMenuToggle) {
+        browseMenuToggle.textContent = (browse === "list" ? "List" : "Icons") + " · " + (recentFirst ? "Newest" : "Oldest");
+      }
+      browseMenuList?.querySelectorAll("button[data-browse]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.browse === browse ? "true" : "false");
+      });
+      browseMenuList?.querySelectorAll("button[data-sort]").forEach((button) => {
+        const newest = button.dataset.sort === "newest";
+        button.setAttribute("aria-pressed", (newest ? recentFirst : !recentFirst) ? "true" : "false");
+      });
+    }
+
+    function closeToolMenus(except) {
+      [shotMenu, browseMenu, liveLayouts].forEach((menu) => {
+        if (!menu || menu === except) return;
+        menu.classList.remove("open");
+        const toggle = menu.querySelector(".menu-toggle");
+        if (toggle) toggle.setAttribute("aria-expanded", "false");
+      });
+    }
+
+    function toggleToolMenu(menu, toggle) {
+      if (!menu || !toggle) return;
+      const open = !menu.classList.contains("open");
+      closeToolMenus(menu);
+      menu.classList.toggle("open", open);
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
     }
 
     function chooseShotSize(size) {
@@ -1911,6 +2218,59 @@
 
     function byRecent(a, b) {
       return recentFirst ? b.localeCompare(a) : a.localeCompare(b);
+    }
+
+    function readDayHideCuts() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(dayHideKey) || "{}");
+        if (!saved || typeof saved !== "object") return {};
+        const next = {};
+        for (const [day, value] of Object.entries(saved)) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+          const at = Number(value);
+          if (Number.isFinite(at) && at > 0) next[day] = at;
+        }
+        return next;
+      } catch {
+        return {};
+      }
+    }
+
+    function writeDayHideCuts() {
+      try {
+        localStorage.setItem(dayHideKey, JSON.stringify(dayHideCuts));
+      } catch {
+        /* Keep the choice in memory for this page only. */
+      }
+    }
+
+    function clipStartMs(file) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})\/(\d{2})(\d{2})(\d{2})\.mp4$/.exec(file);
+      if (!match) return 0;
+      return new Date(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +match[6]).getTime();
+    }
+
+    function dayHideCutoff(day) {
+      const at = Number(dayHideCuts[day] || 0);
+      return Number.isFinite(at) && at > 0 ? at : 0;
+    }
+
+    function isClipHiddenByDay(file) {
+      const day = String(file || "").slice(0, 10);
+      const cut = dayHideCutoff(day);
+      if (!cut) return false;
+      return clipStartMs(file) <= cut;
+    }
+
+    function visibleDayFiles(files) {
+      return files.filter((file) => !isClipHiddenByDay(file));
+    }
+
+    function setDayHide(day, on) {
+      if (on) dayHideCuts[day] = Date.now();
+      else delete dayHideCuts[day];
+      writeDayHideCuts();
+      renderExplorer();
     }
 
     function clipHour(file) {
@@ -2066,6 +2426,9 @@
       if (browse !== "icons") explorer.append(headRow);
       for (const day of days) {
         const files = groups.get(day).slice().sort(byRecent);
+        const shown = visibleDayFiles(files);
+        const hiddenCount = files.length - shown.length;
+        const hiding = dayHideCutoff(day) > 0;
         const open = day === chosen;
         const block = document.createElement("div");
         block.className = "day";
@@ -2079,7 +2442,9 @@
         mark.className = "mark";
         mark.textContent = open ? "▾" : "▸";
         const title = document.createElement("span");
-        title.textContent = day + " (" + files.length + ")";
+        title.textContent = hiddenCount
+          ? day + " (" + shown.length + " shown, " + hiddenCount + " hidden)"
+          : day + " (" + shown.length + ")";
         toggle.append(mark, title);
         toggle.addEventListener("click", () => {
           openDay = open ? "" : day;
@@ -2089,7 +2454,7 @@
         when.className = "when";
         when.textContent = day;
         head.append(toggle, when);
-        if (!open && currentLive && current.startsWith(day + "/")) {
+        if (!open && currentLive && current.startsWith(day + "/") && !isClipHiddenByDay(current)) {
           const cell = progressCell(livePercent(), true);
           const spin = document.createElement("span");
           spin.className = "spin";
@@ -2100,21 +2465,36 @@
           remark.textContent = remarkText(current, true);
           head.append(remark);
         } else {
-          const pending = groups.get(day).find((file) => !savedNames.has(file) && (remarks.get(file) || removedFiles.has(file)));
+          const pending = shown.find((file) => !savedNames.has(file) && (remarks.get(file) || removedFiles.has(file)));
           head.append(document.createElement("span"));
           const remark = document.createElement("span");
           remark.className = "remark";
           remark.textContent = pending ? remarkText(pending, false) : "";
           head.append(remark);
         }
+        const actions = document.createElement("div");
+        actions.className = "day-actions";
+        const hide = document.createElement("button");
+        hide.type = "button";
+        hide.className = "secondary day-hide";
+        hide.setAttribute("aria-pressed", hiding ? "true" : "false");
+        hide.textContent = hiding ? "Show older" : "Hide older";
+        hide.title = hiding
+          ? "Show the recordings that were hidden for this day."
+          : "Hide recordings for this day up to now. Newer clips after this stay visible.";
+        hide.addEventListener("click", (event) => {
+          event.stopPropagation();
+          setDayHide(day, !hiding);
+        });
         const reveal = document.createElement("button");
         reveal.type = "button";
         reveal.className = "secondary reveal";
         reveal.textContent = "Show in Explorer";
         reveal.addEventListener("click", () => revealDay(day));
-        head.append(reveal);
+        actions.append(hide, reveal);
+        head.append(actions);
         block.append(head);
-        if (open) appendHours(block, files, savedNames, current);
+        if (open) appendHours(block, shown, savedNames, current);
         explorer.append(block);
       }
     }
@@ -2134,8 +2514,12 @@
       const body = await response.json();
       clipFiles = body.clips || [];
       removedFiles = new Set(clipFiles.filter((clip) => clip.removed).map((clip) => clip.file.replaceAll("\\", "/")));
+      const days = [...new Set(clipFiles.map((clip) => String(clip.file).slice(0, 10)).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)))].sort().slice(-3);
+      cctvDays.clear();
+      await Promise.all(days.map((day) => loadCctvDay(day)));
       if (showingFiles) renderExplorer();
       paintClipNav();
+      if (viewingFile) void showMotionFor(viewingFile);
     }
 
     function payload() {
@@ -2484,23 +2868,21 @@
 
     liveLayouts.addEventListener("click", (event) => {
       if (event.target.closest("#live-layout-menu")) {
-        const open = !liveLayouts.classList.contains("open");
-        liveLayouts.classList.toggle("open", open);
-        liveLayoutMenu.setAttribute("aria-expanded", open ? "true" : "false");
+        event.stopPropagation();
+        toggleToolMenu(liveLayouts, liveLayoutMenu);
         return;
       }
       const button = event.target.closest("button[data-layout]");
       if (!button) return;
+      event.stopPropagation();
       setLiveLayout(button.dataset.layout, liveFocus);
-      liveLayouts.classList.remove("open");
-      liveLayoutMenu.setAttribute("aria-expanded", "false");
+      closeToolMenus();
       rememberView(workspace.classList.contains("live") ? "live" : "clip", true);
     });
     document.addEventListener("click", (event) => {
       if (!event.target.closest(".pane-swap")) closeSwaps();
-      if (liveLayouts.contains(event.target)) return;
-      liveLayouts.classList.remove("open");
-      liveLayoutMenu.setAttribute("aria-expanded", "false");
+      if (event.target.closest(".tool-menu")) return;
+      closeToolMenus();
     });
     liveSplit.addEventListener("click", (event) => {
       const choice = event.target.closest(".pane-swap-list button");
@@ -2599,15 +2981,33 @@
 
     shotMinus.addEventListener("click", () => nudgeShot(-0.2));
     shotPlus.addEventListener("click", () => nudgeShot(0.2));
-    shotSmall.addEventListener("click", () => chooseShotSize("small"));
-    shotMedium.addEventListener("click", () => chooseShotSize("medium"));
-    shotLarge.addEventListener("click", () => chooseShotSize("large"));
-    browseIcons.addEventListener("click", () => chooseBrowse("icons"));
-    browseList.addEventListener("click", () => chooseBrowse("list"));
-    browseSort.addEventListener("click", () => {
-      recentFirst = !recentFirst;
+    shotMenu?.addEventListener("click", (event) => {
+      if (event.target.closest("#shot-menu-toggle")) {
+        toggleToolMenu(shotMenu, shotMenuToggle);
+        return;
+      }
+      const button = event.target.closest("button[data-size]");
+      if (!button) return;
+      chooseShotSize(button.dataset.size);
+      closeToolMenus();
+    });
+    browseMenu?.addEventListener("click", (event) => {
+      if (event.target.closest("#browse-menu-toggle")) {
+        toggleToolMenu(browseMenu, browseMenuToggle);
+        return;
+      }
+      const view = event.target.closest("button[data-browse]");
+      if (view) {
+        chooseBrowse(view.dataset.browse);
+        closeToolMenus();
+        return;
+      }
+      const sort = event.target.closest("button[data-sort]");
+      if (!sort) return;
+      recentFirst = sort.dataset.sort === "newest";
       applyBrowse();
       if (showingFiles) renderExplorer();
+      closeToolMenus();
     });
 
     toolSettings.addEventListener("click", () => {
@@ -2754,6 +3154,10 @@
       if (body.mode === "off" || body.mode === "always" || body.mode === "motion") liveRecordMode = body.mode;
       if (Number(body.motionMinPercent) > 0) motionMinPercent = Number(body.motionMinPercent);
       if (Number(body.motionMinSeconds) > 0) motionMinSeconds = Number(body.motionMinSeconds);
+      if (Number(body.motionHoldSeconds) > 0) motionHoldSeconds = Number(body.motionHoldSeconds);
+      if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
+      if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
+      if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
       paintLiveRecordSettings();
     }).catch(() => undefined);
     loadSaved().then(() => applyRoute()).catch(() => undefined);

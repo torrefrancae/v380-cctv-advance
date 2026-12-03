@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { ServerResponse } from "node:http";
 import { ffmpegBin } from "./app-root.js";
+import { detectHumanInJpeg, lastHumanDetect, warmHumanDetect } from "./human-detect.js";
 import { LiveRecorder } from "./live-record.js";
 import { isLiveRecordEnabled, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 import { MotionDetector } from "./motion.js";
@@ -9,8 +10,6 @@ import { decryptVideo, login, mediaKey, openCamera, type CameraConfig, type Came
 const VIDEO_TYPES = new Set([0, 1, 40, 41, 50, 51, 52, 53]);
 const MOTION_WIDTH = 160;
 const MOTION_HEIGHT = 90;
-
-let stopCurrent: (() => void) | null = null;
 
 interface LiveSession {
   outDir: string;
@@ -22,13 +21,20 @@ interface LiveSession {
 let session: LiveSession | null = null;
 
 export function stopLive() {
-  stopCurrent?.();
-  stopCurrent = null;
+  const active = hub;
+  if (!active) return;
+  hub = null;
+  if (active.idleTimer) clearTimeout(active.idleTimer);
+  active.controller.abort();
 }
 
 export function liveMotionPercent(): number {
   if (!session?.motion || session.mode !== "motion") return 0;
   return session.motion.lastSample().percent;
+}
+
+export function liveHumanDetect() {
+  return lastHumanDetect();
 }
 
 export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
@@ -139,36 +145,73 @@ async function writeFrames(
 
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
+const HUB_IDLE_MS = 1500;
 
-/* Keep only the newest pictures. A full browser buffer used to drop a frame halfway and the picture stayed on the last whole one. */
-function publishJpegs(child: ChildProcess, res: ServerResponse, signal: AbortSignal) {
-  let pending = Buffer.alloc(0);
-  const queue: Buffer[] = [];
-  let pumping = false;
-  const pump = () => {
-    if (pumping || signal.aborted || res.writableEnded) return;
-    const jpeg = queue.shift();
-    if (!jpeg) return;
-    pumping = true;
-    const packet = Buffer.concat([
-      Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`),
-      jpeg,
-      Buffer.from("\r\n"),
-    ]);
-    const flushed = res.write(packet);
-    const next = () => {
-      res.off("drain", next);
-      res.off("close", next);
-      pumping = false;
-      if (!signal.aborted && !res.writableEnded) pump();
-    };
-    if (flushed) next();
-    else {
-      res.once("drain", next);
-      res.once("close", next);
-    }
+interface LiveViewer {
+  res: ServerResponse;
+  signal: AbortSignal;
+  queue: Buffer[];
+  pumping: boolean;
+}
+
+interface LiveHub {
+  deviceId: number;
+  config: CameraConfig;
+  outDir: string;
+  controller: AbortController;
+  socket: CameraSocket | null;
+  viewChild: ChildProcess | null;
+  motionChild: ChildProcess | null;
+  activeSession: LiveSession;
+  viewers: Set<LiveViewer>;
+  lastJpeg: Buffer | null;
+  ready: Promise<void>;
+  running: Promise<void>;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+}
+
+let hub: LiveHub | null = null;
+
+function jpegPacket(jpeg: Buffer): Buffer {
+  return Buffer.concat([
+    Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`),
+    jpeg,
+    Buffer.from("\r\n"),
+  ]);
+}
+
+function pumpViewer(viewer: LiveViewer) {
+  if (viewer.pumping || viewer.signal.aborted || viewer.res.writableEnded) return;
+  const jpeg = viewer.queue.shift();
+  if (!jpeg) return;
+  viewer.pumping = true;
+  const flushed = viewer.res.write(jpegPacket(jpeg));
+  const next = () => {
+    viewer.res.off("drain", next);
+    viewer.res.off("close", next);
+    viewer.pumping = false;
+    if (!viewer.signal.aborted && !viewer.res.writableEnded) pumpViewer(viewer);
   };
+  if (flushed) next();
+  else {
+    viewer.res.once("drain", next);
+    viewer.res.once("close", next);
+  }
+}
+
+function broadcastJpeg(active: LiveHub, jpeg: Buffer) {
+  active.lastJpeg = jpeg;
+  for (const viewer of active.viewers) {
+    viewer.queue.push(jpeg);
+    if (viewer.queue.length > 2) viewer.queue.shift();
+    pumpViewer(viewer);
+  }
+}
+
+function attachViewPublisher(child: ChildProcess, active: LiveHub) {
+  let pending = Buffer.alloc(0);
   child.stdout?.on("data", (chunk: Buffer) => {
+    if (hub !== active) return;
     pending = Buffer.concat([pending, chunk]);
     if (pending.length > 6_000_000) {
       const at = pending.lastIndexOf(SOI);
@@ -183,15 +226,25 @@ function publishJpegs(child: ChildProcess, res: ServerResponse, signal: AbortSig
       if (start > 0) pending = pending.subarray(start);
       const end = pending.indexOf(EOI, 2);
       if (end < 0) break;
-      queue.push(Buffer.from(pending.subarray(0, end + 2)));
+      broadcastJpeg(active, Buffer.from(pending.subarray(0, end + 2)));
       pending = pending.subarray(end + 2);
-      if (queue.length > 2) queue.shift();
     }
-    pump();
   });
 }
 
-function attachMotionReader(child: ChildProcess, activeSession: LiveSession) {
+function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motionPercent: number) {
+  const settings = readLiveSettings();
+  if (!settings.humanDetectEnabled || activeSession.mode !== "motion") return;
+  if (motionPercent <= settings.motionMinPercent) return;
+  const jpeg = active.lastJpeg;
+  if (!jpeg?.length) return;
+  void detectHumanInJpeg(jpeg).then((result) => {
+    if (!result.found || hub !== active) return;
+    activeSession.recorder?.confirmHuman(result.score);
+  });
+}
+
+function attachMotionReader(child: ChildProcess, active: LiveHub, activeSession: LiveSession) {
   const need = MOTION_WIDTH * MOTION_HEIGHT;
   let pending = Buffer.alloc(0);
   child.stdout?.on("data", (chunk: Buffer) => {
@@ -204,7 +257,8 @@ function attachMotionReader(child: ChildProcess, activeSession: LiveSession) {
       const frame = pending.subarray(0, need);
       pending = pending.subarray(need);
       const sample = activeSession.motion.ingest(frame);
-      if (sample.motion) activeSession.recorder?.noteMotion(sample.percent);
+      activeSession.recorder?.sampleMotion(sample.percent);
+      maybeRunHumanDetect(active, activeSession, sample.percent);
     }
     if (pending.length > need * 8) pending = pending.subarray(pending.length - need);
   });
@@ -234,21 +288,28 @@ function spawnMotionFfmpeg(): ChildProcess {
   ], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 }
 
-/* One live picture at a time. A new request, or Close, stops the previous one. */
-export async function streamLive(
-  config: CameraConfig,
-  res: ServerResponse,
-  close: AbortSignal,
-  outDir?: string,
-): Promise<void> {
-  stopLive();
+function clearHubIdle(active: LiveHub) {
+  if (!active.idleTimer) return;
+  clearTimeout(active.idleTimer);
+  active.idleTimer = null;
+}
+
+function scheduleHubIdle(active: LiveHub) {
+  clearHubIdle(active);
+  if (active.viewers.size > 0 || hub !== active) return;
+  active.idleTimer = setTimeout(() => {
+    if (hub !== active || active.viewers.size > 0) return;
+    stopLive();
+  }, HUB_IDLE_MS);
+}
+
+async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> {
+  if (hub && hub.deviceId !== config.deviceId) stopLive();
+  if (hub && hub.deviceId === config.deviceId) {
+    if (outDir && !hub.outDir) hub.outDir = outDir;
+    return hub;
+  }
   const controller = new AbortController();
-  const stop = () => controller.abort();
-  stopCurrent = stop;
-  close.addEventListener("abort", stop);
-  let socket: CameraSocket | null = null;
-  let viewChild: ChildProcess | null = null;
-  let motionChild: ChildProcess | null = null;
   const settings = readLiveSettings();
   const activeSession: LiveSession = {
     outDir: outDir || "",
@@ -260,62 +321,147 @@ export async function streamLive(
   };
   activeSession.motion?.resize(MOTION_WIDTH, MOTION_HEIGHT);
   session = activeSession;
-  let stopped = false;
-  const halt = () => {
-    if (stopped) return;
-    stopped = true;
-    socket?.close();
-    if (viewChild && viewChild.exitCode === null) viewChild.kill("SIGKILL");
-    if (motionChild && motionChild.exitCode === null) motionChild.kill("SIGKILL");
-    if (!res.writableEnded) res.end();
+  const active: LiveHub = {
+    deviceId: config.deviceId,
+    config,
+    outDir: outDir || "",
+    controller,
+    socket: null,
+    viewChild: null,
+    motionChild: null,
+    activeSession,
+    viewers: new Set(),
+    lastJpeg: null,
+    ready: Promise.resolve(),
+    running: Promise.resolve(),
+    idleTimer: null,
   };
-  controller.signal.addEventListener("abort", halt);
-  if (controller.signal.aborted) {
-    halt();
-    return;
-  }
-  const opened = await openLive(config);
-  socket = opened.socket;
-  const key = opened.key;
-  if (controller.signal.aborted) {
-    halt();
-    return;
-  }
-  socket.idle(15000);
-  viewChild = spawnViewFfmpeg();
-  let ffmpegError = "";
-  viewChild.stderr?.on("data", (chunk: Buffer) => {
-    ffmpegError = (ffmpegError + chunk.toString()).slice(-500);
+  hub = active;
+  let markReady: () => void = () => undefined;
+  let markFailed: (error: unknown) => void = () => undefined;
+  active.ready = new Promise<void>((resolve, reject) => {
+    markReady = resolve;
+    markFailed = reject;
   });
-  viewChild.on("close", (code) => {
-    if (code && code !== 255 && ffmpegError) console.error(ffmpegError.trim());
-  });
-  if (outDir) {
-    motionChild = spawnMotionFfmpeg();
-    motionChild.stderr?.on("data", () => undefined);
-    motionChild.on("error", () => undefined);
-    attachMotionReader(motionChild, activeSession);
-  }
+  active.running = (async () => {
+    let stopped = false;
+    const halt = () => {
+      if (stopped) return;
+      stopped = true;
+      active.socket?.close();
+      if (active.viewChild && active.viewChild.exitCode === null) active.viewChild.kill("SIGKILL");
+      if (active.motionChild && active.motionChild.exitCode === null) active.motionChild.kill("SIGKILL");
+      for (const viewer of active.viewers) {
+        if (!viewer.res.writableEnded) viewer.res.end();
+      }
+      active.viewers.clear();
+    };
+    controller.signal.addEventListener("abort", halt);
+    try {
+      const opened = await openLive(config);
+      if (controller.signal.aborted || hub !== active) {
+        opened.socket.close();
+        markFailed(new Error("Live picture stopped before it opened"));
+        return;
+      }
+      active.socket = opened.socket;
+      active.socket.idle(15000);
+      active.viewChild = spawnViewFfmpeg();
+      let ffmpegError = "";
+      active.viewChild.stderr?.on("data", (chunk: Buffer) => {
+        ffmpegError = (ffmpegError + chunk.toString()).slice(-500);
+      });
+      active.viewChild.on("close", (code) => {
+        if (code && code !== 255 && ffmpegError) console.error(ffmpegError.trim());
+        if (hub === active) stopLive();
+      });
+      if (outDir) {
+        active.motionChild = spawnMotionFfmpeg();
+        active.motionChild.stderr?.on("data", () => undefined);
+        active.motionChild.on("error", () => undefined);
+        attachMotionReader(active.motionChild, active, activeSession);
+        if (settings.mode === "motion") warmHumanDetect();
+      }
+      attachViewPublisher(active.viewChild, active);
+      markReady();
+      await writeFrames(
+        active.socket,
+        opened.key,
+        active.viewChild,
+        active.motionChild,
+        controller.signal,
+        activeSession,
+      );
+    } catch (error) {
+      markFailed(error);
+    } finally {
+      const saving = activeSession.recorder;
+      activeSession.recorder = null;
+      activeSession.motion = null;
+      if (session === activeSession) session = null;
+      halt();
+      if (saving) await saving.stop();
+      if (hub === active) hub = null;
+    }
+  })();
+  return active;
+}
+
+function attachViewer(active: LiveHub, res: ServerResponse, close: AbortSignal) {
+  clearHubIdle(active);
   res.writeHead(200, {
     "content-type": "multipart/x-mixed-replace; boundary=frame",
     "cache-control": "no-store, no-cache",
     connection: "close",
   });
   res.flushHeaders();
-  publishJpegs(viewChild, res, controller.signal);
-  viewChild.on("close", halt);
-  try {
-    await writeFrames(socket, key, viewChild, motionChild, controller.signal, activeSession);
-  } catch {
-    /* The camera or the browser closed the picture. */
-  } finally {
-    const saving = activeSession.recorder;
-    activeSession.recorder = null;
-    activeSession.motion = null;
-    if (session === activeSession) session = null;
-    halt();
-    if (saving) await saving.stop();
-    close.removeEventListener("abort", stop);
-    if (stopCurrent === stop) stopCurrent = null;
+  const viewer: LiveViewer = {
+    res,
+    signal: close,
+    queue: [],
+    pumping: false,
+  };
+  active.viewers.add(viewer);
+  if (active.lastJpeg) {
+    viewer.queue.push(active.lastJpeg);
+    pumpViewer(viewer);
   }
+  let dropped = false;
+  const drop = () => {
+    if (dropped) return;
+    dropped = true;
+    active.viewers.delete(viewer);
+    if (!res.writableEnded) res.end();
+    scheduleHubIdle(active);
+  };
+  close.addEventListener("abort", drop, { once: true });
+  res.on("close", drop);
+}
+
+/* One camera pull shared by every browser. Extra tabs only copy MJPEG from this PC. */
+export async function streamLive(
+  config: CameraConfig,
+  res: ServerResponse,
+  close: AbortSignal,
+  outDir?: string,
+): Promise<void> {
+  const active = await startHub(config, outDir || "");
+  try {
+    await active.ready;
+  } catch {
+    if (!res.headersSent) res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+    if (!res.writableEnded) res.end("Live picture is not ready");
+    return;
+  }
+  if (close.aborted || hub !== active || active.controller.signal.aborted) {
+    if (!res.headersSent) res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+    if (!res.writableEnded) res.end("Live picture is not ready");
+    return;
+  }
+  attachViewer(active, res, close);
+  await new Promise<void>((resolve) => {
+    const done = () => resolve();
+    close.addEventListener("abort", done, { once: true });
+    res.on("close", done);
+  });
 }

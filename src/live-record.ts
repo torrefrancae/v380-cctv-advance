@@ -1,11 +1,15 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ffmpegBin } from "./app-root.js";
+import { appendCctvClip, type CctvMotionPoint } from "./cctv-day.js";
 import { LIVE_SEGMENT_SECONDS, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 
+const GRAPH_MIN_GAP_MS = 200;
+const GRAPH_MAX_POINTS = 3600;
+
 const COMMENT = "Streamed by V380 Live";
-const MOTION_HOLD_MS = 10_000;
 const PREROLL_MAX_BYTES = 2_500_000;
 
 export type ClipOrigin = "live" | "download";
@@ -20,6 +24,8 @@ export interface LiveRecordStatus {
   motionPercent: number;
   motionQualified: boolean;
   motionQualifiedSeconds: number;
+  humanDetected: boolean;
+  humanScore: number;
 }
 
 type SavedHandler = (file: string, trigger: LiveTrigger) => void;
@@ -42,6 +48,8 @@ export function liveRecordStatus(outDir?: string): LiveRecordStatus {
       motionPercent: 0,
       motionQualified: false,
       motionQualifiedSeconds: 0,
+      humanDetected: false,
+      humanScore: 0,
     };
   }
   return active.status(outDir);
@@ -59,14 +67,32 @@ export function readLiveTrigger(clip: string): LiveTrigger | null {
   return readOriginMeta(clip).trigger;
 }
 
-export function readOriginMeta(clip: string): { origin: ClipOrigin; trigger: LiveTrigger | null } {
+export function readOriginMeta(clip: string): {
+  origin: ClipOrigin;
+  trigger: LiveTrigger | null;
+  humanDetected: boolean;
+  humanScore: number;
+} {
   try {
-    const saved = JSON.parse(fs.readFileSync(originFile(clip), "utf8")) as { origin?: string; trigger?: string };
-    if (saved.origin !== "live") return { origin: "download", trigger: null };
+    const saved = JSON.parse(fs.readFileSync(originFile(clip), "utf8")) as {
+      origin?: string;
+      trigger?: string;
+      humanDetected?: boolean;
+      humanScore?: number;
+    };
+    if (saved.origin !== "live") {
+      return { origin: "download", trigger: null, humanDetected: false, humanScore: 0 };
+    }
     const trigger = saved.trigger === "motion" ? "motion" : "always";
-    return { origin: "live", trigger };
+    const humanScore = Math.max(0, Math.min(1, Number(saved.humanScore) || 0));
+    return {
+      origin: "live",
+      trigger,
+      humanDetected: Boolean(saved.humanDetected),
+      humanScore,
+    };
   } catch {
-    return { origin: "download", trigger: null };
+    return { origin: "download", trigger: null, humanDetected: false, humanScore: 0 };
   }
 }
 
@@ -109,8 +135,16 @@ export class LiveRecorder {
   private lastQualifyAt = 0;
   private minPercent = 2;
   private minSeconds = 4;
+  private holdMs = 10_000;
+  private holdPercent = 0.5;
   private preroll: Buffer[] = [];
   private prerollBytes = 0;
+  private clipId = "";
+  private graph: CctvMotionPoint[] = [];
+  private lastGraphAt = 0;
+  private humanHit = false;
+  private humanScore = 0;
+  private humanKeep = false;
 
   constructor(private readonly outDir: string, mode: LiveRecordMode = "always") {
     this.applyMotionRules();
@@ -122,6 +156,22 @@ export class LiveRecorder {
     const settings = readLiveSettings();
     this.minPercent = settings.motionMinPercent;
     this.minSeconds = settings.motionMinSeconds;
+    this.holdMs = Math.round(settings.motionHoldSeconds * 1000);
+    this.holdPercent = settings.motionHoldPercent;
+  }
+
+  /** Person found on a motion frame — keep the clip and qualify immediately. */
+  confirmHuman(score = 0) {
+    if (this.closed || this.mode !== "motion") return;
+    const amount = Math.max(0, Math.min(1, Number(score) || 0));
+    this.humanHit = true;
+    this.humanScore = Math.round(amount * 1000) / 1000;
+    this.humanKeep = true;
+    this.motionNow = true;
+    this.qualifiedMs = Math.max(this.qualifiedMs, this.minSeconds * 1000);
+    this.lastQualifyAt = Date.now();
+    this.armedUntil = Date.now() + this.holdMs;
+    if (!this.child) this.openSegment(true);
   }
 
   setMode(mode: LiveRecordMode) {
@@ -130,40 +180,56 @@ export class LiveRecorder {
     this.trigger = next === "motion" ? "motion" : "always";
     this.applyMotionRules();
     if (next === "motion") {
-      if (this.child) this.armedUntil = Date.now() + MOTION_HOLD_MS;
+      if (this.child) this.armedUntil = Date.now() + this.holdMs;
     } else {
       this.armedUntil = 0;
       this.motionNow = false;
       this.motionPercent = 0;
       this.qualifiedMs = 0;
       this.lastQualifyAt = 0;
+      this.humanHit = false;
+      this.humanScore = 0;
+      this.humanKeep = false;
       this.preroll = [];
       this.prerollBytes = 0;
     }
   }
 
-  noteMotion(percent = 0) {
+  sampleMotion(percent = 0) {
     if (this.closed || this.mode !== "motion") return;
     const amount = Math.max(0, Math.min(100, Number(percent) || 0));
     this.motionPercent = amount;
-    if (amount <= this.minPercent) return;
     const now = Date.now();
-    if (this.lastQualifyAt > 0) {
-      const gap = now - this.lastQualifyAt;
-      if (gap > 0 && gap <= 1000) this.qualifiedMs += gap;
+    const holding = Boolean(this.child) || now < this.armedUntil;
+    if (amount > this.minPercent) {
+      if (this.lastQualifyAt > 0) {
+        const gap = now - this.lastQualifyAt;
+        if (gap > 0 && gap <= 1000) this.qualifiedMs += gap;
+      }
+      this.lastQualifyAt = now;
+      this.motionNow = true;
+      const wasRecording = Boolean(this.child);
+      this.armedUntil = now + this.holdMs;
+      if (!wasRecording) this.openSegment(true);
+    } else if (holding && amount > this.holdPercent) {
+      /* Softer floor only extends an already-open burst; it does not start or qualify one. */
+      this.motionNow = true;
+      this.armedUntil = now + this.holdMs;
     }
-    this.lastQualifyAt = now;
-    this.motionNow = true;
-    const wasRecording = Boolean(this.child);
-    this.armedUntil = now + MOTION_HOLD_MS;
-    if (!wasRecording) this.openSegment(true);
+    this.pushGraph(amount);
+  }
+
+  /* Kept for older call sites. */
+  noteMotion(percent = 0) {
+    this.sampleMotion(percent);
   }
 
   status(root?: string): LiveRecordStatus {
     const full = this.partial || this.finalPath;
     const holding = this.mode === "motion" && Date.now() < this.armedUntil;
     const qualifiedSeconds = Math.round(this.qualifiedMs / 100) / 10;
-    const motionQualified = this.mode === "motion" && this.qualifiedMs >= this.minSeconds * 1000;
+    const motionQualified = this.mode === "motion"
+      && (this.humanKeep || this.qualifiedMs >= this.minSeconds * 1000);
     if (!full && !this.child && !holding) {
       return {
         recording: false,
@@ -174,6 +240,8 @@ export class LiveRecorder {
         motionPercent: this.motionPercent,
         motionQualified: false,
         motionQualifiedSeconds: qualifiedSeconds,
+        humanDetected: this.humanHit,
+        humanScore: this.humanScore,
       };
     }
     let bytes = 0;
@@ -194,6 +262,8 @@ export class LiveRecorder {
       motionPercent: this.motionPercent,
       motionQualified,
       motionQualifiedSeconds: qualifiedSeconds,
+      humanDetected: this.humanHit,
+      humanScore: this.humanScore,
     };
   }
 
@@ -250,11 +320,28 @@ export class LiveRecorder {
     }
   }
 
+  private pushGraph(percent: number) {
+    if (!this.child || !this.started) return;
+    const now = Date.now();
+    const t = Math.max(0, now - this.started);
+    const p = Math.round(percent * 10) / 10;
+    if (this.graph.length) {
+      const last = this.graph[this.graph.length - 1];
+      if (now - this.lastGraphAt < GRAPH_MIN_GAP_MS && last.p === p) return;
+    }
+    this.lastGraphAt = now;
+    this.graph.push({ t, p });
+    if (this.graph.length > GRAPH_MAX_POINTS) this.graph.splice(0, this.graph.length - GRAPH_MAX_POINTS);
+  }
+
   private openSegment(flushPreroll: boolean) {
     if (this.child) return;
     this.finalPath = nextLivePath(this.outDir);
     this.partial = `${this.finalPath}.partial.mp4`;
     this.started = Date.now();
+    this.clipId = randomUUID();
+    this.graph = [];
+    this.lastGraphAt = 0;
     this.child = spawn(ffmpegBin(), [
       "-hide_banner", "-loglevel", "error",
       "-fflags", "+genpts",
@@ -284,10 +371,23 @@ export class LiveRecorder {
     const trigger = this.trigger;
     const qualifiedMs = this.qualifiedMs;
     const minMs = this.minSeconds * 1000;
+    const clipId = this.clipId || randomUUID();
+    const startedAt = this.started;
+    const graph = this.graph.slice();
+    const minPercent = this.minPercent;
+    const minSeconds = this.minSeconds;
+    const humanKeep = this.humanKeep;
+    const humanScore = this.humanScore;
     this.child = null;
     this.partial = "";
     this.qualifiedMs = 0;
     this.lastQualifyAt = 0;
+    this.humanHit = false;
+    this.humanScore = 0;
+    this.humanKeep = false;
+    this.clipId = "";
+    this.graph = [];
+    this.lastGraphAt = 0;
     if (!child) {
       this.finalPath = "";
       return Promise.resolve();
@@ -298,16 +398,34 @@ export class LiveRecorder {
         if (done) return;
         done = true;
         try {
-          const keep = trigger !== "motion" || qualifiedMs >= minMs;
+          const keep = trigger !== "motion" || humanKeep || qualifiedMs >= minMs;
           if (keep && fs.existsSync(partial) && fs.statSync(partial).size > 4096) {
             fs.renameSync(partial, finalPath);
+            const qualifiedSeconds = Math.round(qualifiedMs / 100) / 10;
             writeOrigin(finalPath, "live", {
               trigger,
-              motionQualifiedSeconds: Math.round(qualifiedMs / 100) / 10,
-              motionMinSeconds: this.minSeconds,
-              motionMinPercent: this.minPercent,
+              id: clipId,
+              motionQualifiedSeconds: qualifiedSeconds,
+              motionMinSeconds: minSeconds,
+              motionMinPercent: minPercent,
+              humanDetected: humanKeep,
+              humanScore: humanKeep ? humanScore : 0,
             });
             const rel = path.relative(this.outDir, finalPath).split(path.sep).join("/");
+            const day = path.basename(path.dirname(finalPath));
+            appendCctvClip(path.dirname(finalPath), day, {
+              id: clipId,
+              file: rel,
+              trigger,
+              startedAt: new Date(startedAt || Date.now()).toISOString(),
+              endedAt: new Date().toISOString(),
+              motionMinPercent: minPercent,
+              motionMinSeconds: minSeconds,
+              qualifiedSeconds,
+              graph,
+              humanDetected: humanKeep,
+              humanScore: humanKeep ? humanScore : 0,
+            });
             onSaved?.(rel, trigger);
           } else {
             fs.rmSync(partial, { force: true });
