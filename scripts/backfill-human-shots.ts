@@ -16,8 +16,8 @@ import { readLiveSettings } from "../src/live-settings.js";
 import { resolveOutDir } from "../src/media.js";
 
 const SAMPLE_EVERY_SEC = 1;
-const MAX_SHOTS_PER_CLIP = 8;
-const GAP_AFTER_HIT_SEC = 3;
+/** One still per recording — first hit wins. */
+const MAX_SHOTS_PER_CLIP = 1;
 
 function argValue(flag: string): string | undefined {
   const at = process.argv.indexOf(flag);
@@ -76,9 +76,7 @@ async function processClip(
   const duration = Math.max(1, Math.floor(probeSeconds(full)));
   const shots: string[] = [];
   let checked = 0;
-  let nextAllowed = 0;
   for (let t = 0; t < duration && shots.length < MAX_SHOTS_PER_CLIP; t += SAMPLE_EVERY_SEC) {
-    if (t < nextAllowed) continue;
     const jpeg = grabJpeg(full, t);
     checked += 1;
     if (!jpeg) continue;
@@ -86,10 +84,7 @@ async function processClip(
     if (!result.found) continue;
     const at = new Date(start.getTime() + t * 1000);
     const saved = saveHumanShot(outDir, jpeg, result.score, at);
-    if (saved) {
-      shots.push(`${saved} @${t}s score=${result.score}`);
-      nextAllowed = t + GAP_AFTER_HIT_SEC;
-    }
+    if (saved) shots.push(`${saved} @${t}s score=${result.score}`);
   }
   return { file: `${day}/${name}`, shots, checked };
 }
