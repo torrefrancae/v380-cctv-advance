@@ -1,6 +1,6 @@
 {
-  "name": "v380-capture",
-  "description": "Record and motion-capture V380 camera clips to a PC over the local network.",
+  "name": "v380-live",
+  "description": "Live view and motion recording for V380 cameras on the local network.",
   "private": true,
   "type": "module",
   "scripts": {

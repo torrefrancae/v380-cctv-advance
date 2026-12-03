@@ -1,4 +1,4 @@
-#define AppName "V380 Capture"
+#define AppName "V380 Live"
 #define AppVersion "1.1.0"
 #define AppPublisher "Torrefranca"
 
@@ -7,11 +7,11 @@ AppId={{8F3A1C2E-6B74-4D11-9A5E-2C7B0E4D91A6}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={localappdata}\V380Capture
+DefaultDirName={localappdata}\V380Live
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist\installer
-OutputBaseFilename=V380Capture-Setup
+OutputBaseFilename=V380Live-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -28,4 +28,4 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: ""
 Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-when-ready.vbs"""; WorkingDir: "{app}"
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-when-ready.vbs"""; WorkingDir: "{app}"; StatusMsg: "Starting V380 Capture. The browser opens when the page is ready. The first start can take a minute."; Flags: runasoriginaluser
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-when-ready.vbs"""; WorkingDir: "{app}"; StatusMsg: "Starting V380 Live. The browser opens when the page is ready. The first start can take a minute."; Flags: runasoriginaluser

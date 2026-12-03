@@ -1,4 +1,4 @@
-# Install V380 Capture on Windows
+# Install V380 Live on Windows
 
 This installs the program that watches a V380 camera on the same network, records live or motion clips, and copies SD card recordings to MP4 files on this PC.
 
@@ -6,7 +6,7 @@ The setup file is not signed by Microsoft. The browser and Windows warn about th
 
 <!-- Keep this URL. It always downloads the newest installer. Do not replace it with a version number. -->
 
-[Download V380Capture-Setup.exe](https://github.com/torrefrancae/v380-capture/releases/latest/download/V380Capture-Setup.exe)
+[Download V380Live-Setup.exe](https://github.com/torrefrancae/v380-live/releases/latest/download/V380Live-Setup.exe)
 
 ## If the browser blocks the download
 
@@ -15,7 +15,7 @@ Edge and Chrome often stop an installer that is not a commonly downloaded, signe
 In **Edge**:
 
 1. Open the download bar.
-2. Click the three dots next to `V380Capture-Setup.exe`.
+2. Click the three dots next to `V380Live-Setup.exe`.
 3. Choose **Keep**.
 4. If a second prompt appears, choose **Keep anyway**.
 
@@ -46,7 +46,7 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 
 ## Setup
 
-1. Run `V380Capture-Setup.exe`. It does not ask for an administrator password.
+1. Run `V380Live-Setup.exe`. It does not ask for an administrator password.
 2. Setup stays open while the program starts. The first start can take a minute. The browser opens `http://localhost:8787` only after that page answers. You do not type that address. `http://127.0.0.1:8787` still opens the same page.
 3. Click **Find on network** and select the camera. **Scan V380** is only for a PC that already has the V380 app installed and signed in.
 4. Enter the **username** and **password** you set in the phone app.
@@ -57,4 +57,4 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 
 The next time, choose the camera under **Saved cameras**. Closing the page leaves the record mode running.
 
-A desktop and Start menu shortcut named **V380 Capture** opens the page again.
+A desktop and Start menu shortcut named **V380 Live** opens the page again.

@@ -4,7 +4,7 @@ import path from "node:path";
 import { ffmpegBin } from "./app-root.js";
 import { LIVE_SEGMENT_SECONDS, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 
-const COMMENT = "Streamed by V380 Capture";
+const COMMENT = "Streamed by V380 Live";
 const MOTION_HOLD_MS = 10_000;
 const PREROLL_MAX_BYTES = 2_500_000;
 

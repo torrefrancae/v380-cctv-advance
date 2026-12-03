@@ -50,11 +50,11 @@ jobs:
         shell: pwsh
         run: |
           $pf86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-          & (Join-Path $pf86 'Inno Setup 6\ISCC.exe') installer\V380Capture.iss
+          & (Join-Path $pf86 'Inno Setup 6\ISCC.exe') installer\V380Live.iss
 
       - uses: actions/upload-artifact@v4
         with:
-          name: V380Capture-Setup
+          name: V380Live-Setup
           path: dist/installer/*.exe
 
       - name: Publish the latest installer
@@ -63,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $exe = "dist/installer/V380Capture-Setup.exe"
+          $exe = "dist/installer/V380Live-Setup.exe"
           gh release view latest
           if ($LASTEXITCODE -ne 0) {
             gh release create latest $exe --target main --title "Latest" --notes "Current Windows installer." --latest

@@ -556,7 +556,7 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 server.listen(port, "0.0.0.0", () => {
   const name = os.hostname().trim() || "localhost";
   const address = `http://${name}:${port}`;
-  console.log(`V380 sync is at ${address}`);
+  console.log(`V380 Live is at ${address}`);
   ensureDefaultKeep(path.join(root, "recordings"));
   sweepOldVideos();
   prunePreviews();

@@ -1,4 +1,4 @@
-# V380 Capture
+# V380 Live
 
 Local CCTV desk app for V380 cameras on the same network. It watches live, records the live stream, and can save only when motion is seen.
 
@@ -33,7 +33,7 @@ Motion counts only frames above the minimum percent (default **2%**). A motion c
 
 ## Install on Windows
 
-Download **V380Capture-Setup.exe** from the [latest release](https://github.com/torrefrancae/v380-capture/releases/latest/download/V380Capture-Setup.exe). User steps, including the browser warning for this unsigned installer, are in [INSTALL.md](INSTALL.md).
+Download **V380Live-Setup.exe** from the [latest release](https://github.com/torrefrancae/v380-live/releases/latest/download/V380Live-Setup.exe). User steps, including the browser warning for this unsigned installer, are in [INSTALL.md](INSTALL.md).
 
 The installer does not need administrator rights. It places the app in the user profile, adds Start menu and desktop shortcuts, and opens the setup page. Node.js and ffmpeg are inside the installer.
 
@@ -66,7 +66,7 @@ The browser opens `http://localhost:8787` on that PC (or `http://127.0.0.1:8787`
 ```mermaid
 flowchart LR
   page[Setup page]
-  service[Capture service]
+  service[Live service]
   camera[V380 camera]
   files[MP4 files]
   page --> service
@@ -96,7 +96,7 @@ npm run build
 
 ## Windows package
 
-GitHub Actions on `windows-latest` builds `V380Capture-Setup.exe` when `main` is pushed or a `v*` tag is created. The workflow bundles the server, ships Node and ffmpeg, and compiles `installer/V380Capture.iss`.
+GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` when `main` is pushed or a `v*` tag is created. The workflow bundles the server, ships Node and ffmpeg, and compiles `installer/V380Live.iss`.
 
 ## Layout
 
