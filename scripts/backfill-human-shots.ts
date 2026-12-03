@@ -1,10 +1,12 @@
 #!/usr/bin/env npx tsx
 /**
- * One-shot: sample frames from saved day clips and write Humans stills.
- * Live detect keeps owning real-time screenshots going forward.
+ * Simulate live multi-still human capture on saved day clips.
+ * Samples every Rescan seconds (default 10): first hit starts a group,
+ * later hits append frames under that thumbnail.
  *
  * Usage:
  *   npx tsx scripts/backfill-human-shots.ts --day 2026-12-04 --outDir /path/to/recordings
+ *   npx tsx scripts/backfill-human-shots.ts --day 2026-12-04 --force
  */
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,20 +17,14 @@ import { saveHumanShot } from "../src/human-shots.js";
 import { readLiveSettings } from "../src/live-settings.js";
 import { resolveOutDir } from "../src/media.js";
 
-/** One still per recording — first hit wins. */
-const MAX_SHOTS_PER_CLIP = 1;
-
-/** Coarser steps on long clips so CPU TF does not starve the live UI for hours. */
-function sampleStep(duration: number): number {
-  if (duration > 120) return 5;
-  if (duration > 30) return 2;
-  return 1;
-}
-
 function argValue(flag: string): string | undefined {
   const at = process.argv.indexOf(flag);
   if (at < 0) return undefined;
   return process.argv[at + 1];
+}
+
+function hasFlag(flag: string): boolean {
+  return process.argv.includes(flag);
 }
 
 function clipStart(day: string, name: string): Date | null {
@@ -71,25 +67,29 @@ function grabJpeg(file: string, atSeconds: number): Buffer | null {
   return Buffer.from(result.stdout);
 }
 
+function stampInRange(entry: string, start: Date, duration: number): boolean {
+  const match = /^(\d{2})(\d{2})(\d{2})(?:-\d+)?(?:\.jpg)?$/i.exec(entry);
+  if (!match) return false;
+  const at = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate(),
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+  ).getTime();
+  const from = start.getTime();
+  const to = from + Math.max(1, duration) * 1000;
+  return at >= from && at <= to;
+}
+
 function alreadyHasShot(outDir: string, day: string, name: string, duration: number): boolean {
   const start = clipStart(day, name);
   if (!start) return false;
   const folder = path.join(outDir, day, "humans");
   if (!fs.existsSync(folder)) return false;
-  const from = start.getTime();
-  const to = from + Math.max(1, duration) * 1000;
   for (const entry of fs.readdirSync(folder)) {
-    const match = /^(\d{2})(\d{2})(\d{2})(?:-\d+)?\.jpg$/i.exec(entry);
-    if (!match) continue;
-    const at = new Date(
-      start.getFullYear(),
-      start.getMonth(),
-      start.getDate(),
-      Number(match[1]),
-      Number(match[2]),
-      Number(match[3]),
-    ).getTime();
-    if (at >= from && at <= to) return true;
+    if (stampInRange(entry.replace(/\.jpg$/i, ""), start, duration)) return true;
   }
   return false;
 }
@@ -99,6 +99,7 @@ async function processClip(
   day: string,
   name: string,
   minScore: number,
+  intervalSec: number,
 ): Promise<{ file: string; shots: string[]; checked: number; skipped?: boolean }> {
   const full = path.join(outDir, day, name);
   const start = clipStart(day, name) || new Date();
@@ -108,18 +109,20 @@ async function processClip(
   }
   const shots: string[] = [];
   let checked = 0;
-  const step = sampleStep(duration);
-  for (let t = 0; t < duration && shots.length < MAX_SHOTS_PER_CLIP; t += step) {
+  let group: string | null = null;
+  const step = Math.max(3, Math.round(intervalSec));
+  for (let t = 0; t < duration; t += step) {
     const jpeg = grabJpeg(full, t);
     checked += 1;
     if (!jpeg) continue;
     const result = await detectHumanInJpegStrict(jpeg, minScore);
-    /* Let the live Node server breathe between CPU-heavy TF frames. */
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 40));
     if (!result.found) continue;
     const at = new Date(start.getTime() + t * 1000);
-    const saved = saveHumanShot(outDir, jpeg, result.score, at);
-    if (saved) shots.push(`${saved.file} @${t}s score=${result.score}`);
+    const saved = saveHumanShot(outDir, jpeg, result.score, at, group);
+    if (!saved) continue;
+    group = saved.group;
+    shots.push(`${saved.file} @${t}s score=${result.score}`);
   }
   return { file: `${day}/${name}`, shots, checked };
 }
@@ -135,15 +138,22 @@ async function main() {
   const outDir = resolveOutDir(argValue("--outDir") || process.env.V380_OUT_DIR || "");
   const folder = path.join(outDir, day);
   if (!fs.existsSync(folder)) throw new Error(`Missing day folder ${folder}`);
+  if (hasFlag("--force")) {
+    const humans = path.join(folder, "humans");
+    fs.rmSync(humans, { recursive: true, force: true });
+    console.log(`cleared ${humans}`);
+  }
   const clips = fs.readdirSync(folder).filter((name) => /^\d{6}\.mp4$/i.test(name)).sort();
   if (!clips.length) throw new Error(`No clips in ${folder}`);
-  const minScore = Number(argValue("--score")) || readLiveSettings().humanDetectMinScore;
-  console.log(`backfill day=${day} clips=${clips.length} outDir=${outDir} score>=${minScore}`);
+  const settings = readLiveSettings();
+  const minScore = Number(argValue("--score")) || settings.humanDetectMinScore;
+  const intervalSec = Number(argValue("--interval")) || settings.humanDetectIntervalSeconds || 10;
+  console.log(`backfill day=${day} clips=${clips.length} outDir=${outDir} score>=${minScore} interval=${intervalSec}s`);
   warmHumanDetect();
   let saved = 0;
   let skipped = 0;
   for (const name of clips) {
-    const result = await processClip(outDir, day, name, minScore);
+    const result = await processClip(outDir, day, name, minScore, intervalSec);
     if (result.skipped) {
       skipped += 1;
       console.log(`${result.file} skip=already-has-shot`);
