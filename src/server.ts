@@ -11,7 +11,7 @@ import { cancelPreview, clipInfo, dayFolder, pipeDownload, pipeFile, previewFile
 import { msUntilThreeAm, readDuty, writeDuty } from "./duty.js";
 import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, writeKeep } from "./keep.js";
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
-import { applyLiveRecordPreference, stopLive, streamLive } from "./live.js";
+import { applyLiveRecordPreference, liveMotionPercent, stopLive, streamLive } from "./live.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
 import { ensureThumb } from "./thumb.js";
@@ -364,6 +364,7 @@ const server = http.createServer(async (req, res) => {
         liveRecordEnabled: isLiveRecordEnabled(),
         liveRecordMode: readLiveSettings().mode,
         liveMotion: live.motion,
+        liveMotionPercent: Math.max(live.motionPercent || 0, liveMotionPercent()),
         liveMotionSensitivity: readLiveSettings().motionSensitivity,
         liveSegmentSeconds: LIVE_SEGMENT_SECONDS,
       });

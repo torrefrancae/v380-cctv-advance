@@ -17,6 +17,7 @@ export interface LiveRecordStatus {
   bytes: number;
   mode: LiveRecordMode;
   motion: boolean;
+  motionPercent: number;
 }
 
 type SavedHandler = (file: string, trigger: LiveTrigger) => void;
@@ -29,7 +30,7 @@ export function setLiveSavedHandler(handler: SavedHandler | null) {
 }
 
 export function liveRecordStatus(outDir?: string): LiveRecordStatus {
-  if (!active) return { recording: false, file: "", bytes: 0, mode: "off", motion: false };
+  if (!active) return { recording: false, file: "", bytes: 0, mode: "off", motion: false, motionPercent: 0 };
   return active.status(outDir);
 }
 
@@ -90,6 +91,7 @@ export class LiveRecorder {
   private trigger: "always" | "motion" = "always";
   private armedUntil = 0;
   private motionNow = false;
+  private motionPercent = 0;
   private preroll: Buffer[] = [];
   private prerollBytes = 0;
 
@@ -107,14 +109,16 @@ export class LiveRecorder {
     } else {
       this.armedUntil = 0;
       this.motionNow = false;
+      this.motionPercent = 0;
       this.preroll = [];
       this.prerollBytes = 0;
     }
   }
 
-  noteMotion() {
+  noteMotion(percent = 0) {
     if (this.closed || this.mode !== "motion") return;
     this.motionNow = true;
+    this.motionPercent = Math.max(0, Math.min(100, Number(percent) || 0));
     const wasRecording = Boolean(this.child);
     this.armedUntil = Date.now() + MOTION_HOLD_MS;
     if (!wasRecording) this.openSegment(true);
@@ -122,9 +126,9 @@ export class LiveRecorder {
 
   status(root?: string): LiveRecordStatus {
     const full = this.partial || this.finalPath;
-    const recording = !this.closed && Boolean(this.child || (this.mode === "motion" && Date.now() < this.armedUntil));
-    if (!full && !recording) {
-      return { recording: false, file: "", bytes: 0, mode: this.mode, motion: this.motionNow };
+    const holding = this.mode === "motion" && Date.now() < this.armedUntil;
+    if (!full && !this.child && !holding) {
+      return { recording: false, file: "", bytes: 0, mode: this.mode, motion: false, motionPercent: this.motionPercent };
     }
     let bytes = 0;
     try {
@@ -140,7 +144,8 @@ export class LiveRecorder {
       file: rel ? rel.replace(/\.partial\.mp4$/i, ".mp4") : "",
       bytes,
       mode: this.mode,
-      motion: this.motionNow || (this.mode === "motion" && Date.now() < this.armedUntil),
+      motion: this.motionNow || holding,
+      motionPercent: this.motionPercent,
     };
   }
 

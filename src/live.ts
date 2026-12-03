@@ -26,6 +26,11 @@ export function stopLive() {
   stopCurrent = null;
 }
 
+export function liveMotionPercent(): number {
+  if (!session?.motion || session.mode !== "motion") return 0;
+  return session.motion.lastSample().percent;
+}
+
 export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
   const current = session;
   const settings = readLiveSettings();
@@ -194,7 +199,7 @@ function attachMotionReader(child: ChildProcess, activeSession: LiveSession) {
       const frame = pending.subarray(0, need);
       pending = pending.subarray(need);
       const sample = activeSession.motion.ingest(frame);
-      if (sample.motion) activeSession.recorder?.noteMotion();
+      if (sample.motion) activeSession.recorder?.noteMotion(sample.percent);
     }
     if (pending.length > need * 8) pending = pending.subarray(pending.length - need);
   });

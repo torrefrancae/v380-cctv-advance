@@ -561,7 +561,7 @@
     let liveRecTimer = 0;
     let liveRecordMode = "motion";
 
-    function setLiveRec(recording, file, bytes, motion) {
+    function setLiveRec(recording, file, bytes, motion, motionPercent) {
       if (!liveRec) return;
       const show = workspace.classList.contains("live") && !viewer.hidden && (
         (liveRecordMode === "always" && recording) ||
@@ -578,7 +578,13 @@
       liveRec.dataset.kind = kind;
       const label = file ? String(file).split("/").pop().replace(/\.mp4$/i, "") : "";
       const size = Number(bytes) > 0 ? " · " + (Number(bytes) / 1024 / 1024).toFixed(1) + " MB" : "";
-      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + (label ? " " + label : "") + size;
+      const amount = kind === "motion" && Number(motionPercent) > 0
+        ? " " + (Math.round(Number(motionPercent) * 10) / 10) + "%"
+        : kind === "motion" ? " 0%" : "";
+      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + amount + (label ? " · " + label : "") + size;
+      liveRec.title = kind === "motion"
+        ? "Changed pixels vs last frame. Raise sensitivity if this stays near 0%; lower it if tiny noise keeps recording."
+        : "Continuous live recording is saving to disk.";
     }
 
     function paintLiveRecordSettings() {
@@ -588,14 +594,14 @@
     function stopLiveRecPoll() {
       if (liveRecTimer) clearInterval(liveRecTimer);
       liveRecTimer = 0;
-      setLiveRec(false, "", 0, false);
+      setLiveRec(false, "", 0, false, 0);
     }
 
     function startLiveRecPoll() {
       stopLiveRecPoll();
       const tick = async () => {
         if (!workspace.classList.contains("live") || viewer.hidden) {
-          setLiveRec(false, "", 0, false);
+          setLiveRec(false, "", 0, false, 0);
           return;
         }
         try {
@@ -605,13 +611,19 @@
             liveRecordMode = body.liveRecordMode;
             paintLiveRecordSettings();
           }
-          setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, Boolean(body.liveMotion));
+          setLiveRec(
+            Boolean(body.liveRecording),
+            body.liveFile || "",
+            body.liveBytes || 0,
+            Boolean(body.liveMotion),
+            Number(body.liveMotionPercent) || 0,
+          );
         } catch {
           /* Keep the last badge until the next tick. */
         }
       };
       tick();
-      liveRecTimer = setInterval(tick, 1500);
+      liveRecTimer = setInterval(tick, 800);
     }
 
     if (applyLiveRecord) {
@@ -633,7 +645,13 @@
           else if (liveRecordMode === "always") status.textContent = "Continuous live recording is on. Live shows a Continuous badge while saving.";
           else status.textContent = "Motion live recording is on. Live shows a Motion badge only while movement is being saved.";
           if (workspace.classList.contains("live")) {
-            setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, Boolean(body.liveMotion));
+            setLiveRec(
+              Boolean(body.liveRecording),
+              body.liveFile || "",
+              body.liveBytes || 0,
+              Boolean(body.liveMotion),
+              Number(body.liveMotionPercent) || 0,
+            );
           }
         } catch (error) {
           status.textContent = error instanceof Error ? error.message : String(error);

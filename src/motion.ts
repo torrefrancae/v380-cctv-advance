@@ -8,6 +8,7 @@ export class MotionDetector {
   private prev: Buffer | null = null;
   private width = 0;
   private height = 0;
+  private last = { motion: false, score: 0, percent: 0 };
 
   constructor(private sensitivity = 100) {}
 
@@ -17,6 +18,7 @@ export class MotionDetector {
 
   reset() {
     this.prev = null;
+    this.last = { motion: false, score: 0, percent: 0 };
   }
 
   resize(width: number, height: number) {
@@ -30,13 +32,22 @@ export class MotionDetector {
     return Math.max(0, this.width * this.height);
   }
 
-  ingest(frame: Buffer): MotionSample {
+  lastSample(): MotionSample & { percent: number } {
+    return this.last;
+  }
+
+  /* Percent of pixels that changed enough vs the previous gray frame. */
+  ingest(frame: Buffer): MotionSample & { percent: number } {
     const expect = this.frameBytes();
-    if (!expect || frame.length < expect) return { motion: false, score: 0 };
+    if (!expect || frame.length < expect) {
+      this.last = { motion: false, score: 0, percent: 0 };
+      return this.last;
+    }
     const view = frame.subarray(0, expect);
     if (!this.prev || this.prev.length !== expect) {
       this.prev = Buffer.from(view);
-      return { motion: false, score: 0 };
+      this.last = { motion: false, score: 0, percent: 0 };
+      return this.last;
     }
     const sensitivity = this.sensitivity / 100;
     const pixelFloor = Math.round(28 - sensitivity * 22);
@@ -53,6 +64,11 @@ export class MotionDetector {
     const score = changed / expect;
     const mean = energy / expect / 255;
     const motion = score >= ratioNeed || mean >= (0.04 - sensitivity * 0.035);
-    return { motion, score: Math.round(score * 1000) / 1000 };
+    this.last = {
+      motion,
+      score: Math.round(score * 1000) / 1000,
+      percent: Math.min(100, Math.round(score * 1000) / 10),
+    };
+    return this.last;
   }
 }
