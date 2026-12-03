@@ -23,15 +23,15 @@ Nothing here signs in to a V380 cloud account. Camera passwords stay on this PC 
 
 ## Recording modes
 
-While **Live** is open, the top-right control cycles. **Record motion** is the default.
+Choose the mode in **Settings** → **Live recording**. **Motion** is the default. While **Live** is open, a badge appears only when a clip is actually being saved:
 
-| Mode | Behavior | Files badge |
+| Settings mode | Live badge while saving | Files badge on saved clips |
 | --- | --- | --- |
-| **Record off** | Watch only | - |
-| **Record motion** (default) | Save while motion is seen; stop 10 seconds after the last movement; still caps at 5 minutes | **Motion** |
-| **Record always** | Continuous save, new file every 5 minutes | **Streamed** |
+| **Off** | none | - |
+| **Motion** (default) | **Motion** | **Motion** |
+| **Continuous** | **Continuous** | **Streamed** |
 
-The choice is stored on the PC in `runtime/live.json`, so a restart keeps it.
+Motion starts on movement and stops 10 seconds after the last movement. Continuous saves in up to 5-minute clips. The choice is stored in `runtime/live.json`.
 
 ## Install on Windows
 

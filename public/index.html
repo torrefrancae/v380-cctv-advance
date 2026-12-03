@@ -134,26 +134,16 @@
     #explorer.icons .shot-streamed { background: rgba(32, 110, 150, 0.92); }
     #explorer.icons .shot-motion { background: rgba(46, 125, 50, 0.92); }
     #explorer.icons .shot-split.with-streamed { top: 24px; }
-    #live-record-toggle {
-      position: absolute; top: 12px; right: 12px; z-index: 9;
-      margin: 0; padding: 8px 14px; border-radius: 999px;
-      border: 0; background: rgba(17, 17, 17, 0.78); color: #fff;
-      font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
-      pointer-events: auto;
-    }
-    #live-record-toggle[data-mode="always"],
-    #live-record-toggle[data-mode="motion"] { background: rgba(184, 67, 31, 0.95); color: #fff; }
-    #live-record-toggle[data-mode="motion"] { background: rgba(32, 110, 150, 0.95); }
-    #live-record-toggle[hidden] { display: none; }
     #live-rec {
-      position: absolute; top: 56px; right: 12px; z-index: 8;
+      position: absolute; top: 12px; right: 12px; z-index: 8;
       display: none; align-items: center; gap: 8px;
       padding: 6px 10px; border-radius: 999px;
-      background: rgba(160, 28, 28, 0.92); color: #fff;
-      font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
+      color: #fff; font-size: 13px; font-weight: 600; letter-spacing: 0.02em;
       pointer-events: none;
     }
     #live-rec[data-on="1"] { display: inline-flex; }
+    #live-rec[data-kind="motion"] { background: rgba(46, 125, 50, 0.92); }
+    #live-rec[data-kind="always"] { background: rgba(32, 110, 150, 0.92); }
     #live-rec .dot {
       width: 8px; height: 8px; border-radius: 50%; background: #fff;
       box-shadow: 0 0 0 0 rgba(255,255,255,0.7);
@@ -164,8 +154,7 @@
       70% { box-shadow: 0 0 0 8px rgba(255,255,255,0); }
       100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); }
     }
-    .workspace.full #live-record-toggle { top: 16px; right: 16px; }
-    .workspace.full #live-rec { top: 60px; right: 16px; }
+    .workspace.full #live-rec { top: 16px; right: 16px; }
     #explorer.icons .file.playing .shot, #explorer.icons .file.playing .shot-empty { outline: 2px solid var(--accent); outline-offset: 1px; }
     .workspace.watching:has(#explorer.icons) .file > :not(:first-child) { display: block; }
     .file.removed button.text, .file.removed .when { color: #8a8175; text-decoration: line-through; text-decoration-thickness: 1.5px; }
@@ -451,6 +440,18 @@
           <div class="field">
             <button type="button" id="applyKeep">Apply keep</button>
           </div>
+          <div class="field">
+            <label for="liveRecordMode">Live recording</label>
+            <p class="field-hint">Default is motion. While Live is open, Motion or Continuous badges appear only when a clip is actually being saved. Off shows no badge.</p>
+            <select id="liveRecordMode" name="liveRecordMode">
+              <option value="motion" selected>Motion (default)</option>
+              <option value="always">Continuous (5-minute clips)</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div class="field">
+            <button type="button" id="applyLiveRecord">Apply live recording</button>
+          </div>
         </fieldset>
         <div class="actions">
           <button type="submit" id="start">Start download</button>
@@ -484,8 +485,7 @@
         </div>
         <p id="viewer-note" class="note"></p>
         <div id="real-clock" hidden></div>
-        <button type="button" id="live-record-toggle" hidden data-mode="motion" aria-pressed="true" title="Record only when motion is detected. Stops 10 seconds after motion ends.">Record motion</button>
-        <div id="live-rec" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="live-rec-text">Recording</span></div>
+        <div id="live-rec" aria-live="polite" hidden><span class="dot" aria-hidden="true"></span><span id="live-rec-text">Motion</span></div>
         <video id="player"></video>
         <img id="live-view" alt="" hidden>
         <div id="clip-controls" hidden>
@@ -556,63 +556,46 @@
     const liveSplit = document.querySelector("#live-split");
     const liveRec = document.querySelector("#live-rec");
     const liveRecText = document.querySelector("#live-rec-text");
-    const liveRecordToggle = document.querySelector("#live-record-toggle");
+    const liveRecordModeField = document.querySelector("#liveRecordMode");
+    const applyLiveRecord = document.querySelector("#applyLiveRecord");
     let liveRecTimer = 0;
     let liveRecordMode = "motion";
-    let liveMotion = false;
-    let liveSegmentSeconds = 300;
 
-    function nextLiveRecordMode(mode) {
-      if (mode === "off") return "motion";
-      if (mode === "motion") return "always";
-      return "off";
-    }
-
-    function paintLiveRecordToggle() {
-      if (!liveRecordToggle) return;
-      const minutes = Math.max(1, Math.round(liveSegmentSeconds / 60));
-      liveRecordToggle.hidden = !workspace.classList.contains("live") || viewer.hidden;
-      liveRecordToggle.dataset.mode = liveRecordMode;
-      liveRecordToggle.setAttribute("aria-pressed", liveRecordMode === "off" ? "false" : "true");
-      if (liveRecordMode === "off") {
-        liveRecordToggle.textContent = "Record off";
-        liveRecordToggle.title = "Live view only. Click for motion recording (default).";
-      } else if (liveRecordMode === "always") {
-        liveRecordToggle.textContent = "Record always";
-        liveRecordToggle.title = "Saving continuously in " + minutes + "-minute clips. Click to turn recording off.";
-      } else {
-        liveRecordToggle.textContent = "Record motion";
-        liveRecordToggle.title = "Default. Saves while motion is seen, then stops 10 seconds after it ends. Max clip " + minutes + " minutes. Click for continuous recording.";
-      }
-    }
-
-    function setLiveRec(on, file, bytes, motion) {
+    function setLiveRec(recording, file, bytes, motion) {
       if (!liveRec) return;
-      liveRec.dataset.on = on ? "1" : "";
-      if (!on) {
-        liveRecText.textContent = "Recording";
+      const show = workspace.classList.contains("live") && !viewer.hidden && (
+        (liveRecordMode === "always" && recording) ||
+        (liveRecordMode === "motion" && (recording || motion))
+      );
+      liveRec.hidden = !show;
+      liveRec.dataset.on = show ? "1" : "";
+      if (!show) {
+        liveRec.dataset.kind = "";
+        liveRecText.textContent = "";
         return;
       }
+      const kind = liveRecordMode === "motion" ? "motion" : "always";
+      liveRec.dataset.kind = kind;
       const label = file ? String(file).split("/").pop().replace(/\.mp4$/i, "") : "";
       const size = Number(bytes) > 0 ? " · " + (Number(bytes) / 1024 / 1024).toFixed(1) + " MB" : "";
-      const kind = liveRecordMode === "motion" ? (motion ? "Motion" : "Hold") : "Recording";
-      liveRecText.textContent = kind + (label ? " " + label : "") + size;
+      liveRecText.textContent = (kind === "motion" ? "Motion" : "Continuous") + (label ? " " + label : "") + size;
+    }
+
+    function paintLiveRecordSettings() {
+      if (liveRecordModeField) liveRecordModeField.value = liveRecordMode;
     }
 
     function stopLiveRecPoll() {
       if (liveRecTimer) clearInterval(liveRecTimer);
       liveRecTimer = 0;
-      setLiveRec(false);
-      paintLiveRecordToggle();
+      setLiveRec(false, "", 0, false);
     }
 
     function startLiveRecPoll() {
       stopLiveRecPoll();
-      paintLiveRecordToggle();
       const tick = async () => {
         if (!workspace.classList.contains("live") || viewer.hidden) {
-          setLiveRec(false);
-          paintLiveRecordToggle();
+          setLiveRec(false, "", 0, false);
           return;
         }
         try {
@@ -620,11 +603,9 @@
           const body = await response.json();
           if (body.liveRecordMode === "off" || body.liveRecordMode === "always" || body.liveRecordMode === "motion") {
             liveRecordMode = body.liveRecordMode;
+            paintLiveRecordSettings();
           }
-          liveMotion = Boolean(body.liveMotion);
-          if (Number(body.liveSegmentSeconds) > 0) liveSegmentSeconds = Number(body.liveSegmentSeconds);
-          setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, liveMotion);
-          paintLiveRecordToggle();
+          setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, Boolean(body.liveMotion));
         } catch {
           /* Keep the last badge until the next tick. */
         }
@@ -633,10 +614,11 @@
       liveRecTimer = setInterval(tick, 1500);
     }
 
-    if (liveRecordToggle) {
-      liveRecordToggle.addEventListener("click", async () => {
-        const next = nextLiveRecordMode(liveRecordMode);
-        liveRecordToggle.disabled = true;
+    if (applyLiveRecord) {
+      applyLiveRecord.addEventListener("click", async () => {
+        const next = liveRecordModeField ? liveRecordModeField.value : "motion";
+        applyLiveRecord.disabled = true;
+        status.textContent = "Saving live recording mode...";
         try {
           const response = await fetch("/api/live/record", {
             method: "POST",
@@ -644,19 +626,19 @@
             body: JSON.stringify({ mode: next, motionSensitivity: 100 }),
           });
           const body = await response.json();
-          if (!response.ok) throw new Error(body.error || "Could not change recording");
+          if (!response.ok) throw new Error(body.error || "Could not save live recording");
           liveRecordMode = body.mode === "off" || body.mode === "always" || body.mode === "motion" ? body.mode : next;
-          liveMotion = Boolean(body.liveMotion);
-          if (Number(body.segmentSeconds) > 0) liveSegmentSeconds = Number(body.segmentSeconds);
-          setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, liveMotion);
-          paintLiveRecordToggle();
-        } catch (error) {
-          if (note) {
-            note.hidden = false;
-            note.textContent = error instanceof Error ? error.message : String(error);
+          paintLiveRecordSettings();
+          if (liveRecordMode === "off") status.textContent = "Live recording is off. Live shows no badge.";
+          else if (liveRecordMode === "always") status.textContent = "Continuous live recording is on. Live shows a Continuous badge while saving.";
+          else status.textContent = "Motion live recording is on. Live shows a Motion badge only while movement is being saved.";
+          if (workspace.classList.contains("live")) {
+            setLiveRec(Boolean(body.liveRecording), body.liveFile || "", body.liveBytes || 0, Boolean(body.liveMotion));
           }
+        } catch (error) {
+          status.textContent = error instanceof Error ? error.message : String(error);
         } finally {
-          liveRecordToggle.disabled = false;
+          applyLiveRecord.disabled = false;
         }
       });
     }
@@ -2696,6 +2678,12 @@
     }).catch(() => undefined).finally(() => {
       keepLoaded = true;
     });
+    fetch("/api/live/record").then((response) => response.json()).then((body) => {
+      if (body.mode === "off" || body.mode === "always" || body.mode === "motion") {
+        liveRecordMode = body.mode;
+        paintLiveRecordSettings();
+      }
+    }).catch(() => undefined);
     loadSaved().then(() => applyRoute()).catch(() => undefined);
     renderFound();
     window.addEventListener("popstate", () => { applyRoute().catch(() => undefined); });
