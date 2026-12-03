@@ -1,20 +1,24 @@
 # V380 Live
 
-A local CCTV desk for V380 cameras on the same network: shared live view, motion-gated recording, and a low-res person check that can keep a clip the moment someone appears.
+Local-network CCTV software for V380 cameras: one shared live pull, motion-gated recording, and on-device person detection that keeps the clip and builds a stills timeline while someone is in frame.
 
 No V380 cloud login. Camera passwords stay on this PC and never enter the repository.
 
 ![Setup page](docs/ui.png)
 
+## Why it exists
+
+Most “smart camera” apps push video to a vendor cloud. This one stays on your LAN: decrypt HEVC once, fan live MJPEG to every open browser, record only when motion (or a person) earns it, and keep an auditable desk of clips and human stills.
+
 ## Highlights
 
 - **One camera pull, many browsers**  -  HEVC decrypts once; MJPEG fans out to every open Live tab
 - **Motion that earns its keep**  -  percent + minimum-seconds gates, soft continue window, running qualify readout on the badge
-- **Human detect when it matters**  -  COCO-SSD lite runs only after motion rises; a hit force-keeps the clip and stops further person scans for that burst
-- **Notice you can hear**  -  soft bundled MP3 chime (optional custom upload) on Live hits and human clip previews
-- **Settings that stay organized**  -  Camera / Storage / Recording / Human tabs, with Play sound for quick review
-- **Clip transport that reads like CCTV**  -  left: wall-clock at the playhead; right: relative `00:00 / duration`
-- **Day graph file**  -  each recording day writes `cctv.json` (clip id, motion samples, optional human flags)
+- **Human detect on the edge**  -  COCO-SSD lite (TensorFlow.js CPU) runs while motion is hot; a hit force-keeps the clip
+- **Multi-still Humans desk**  -  rescans every 10s (configurable) during a burst; stills stack under one thumbnail with a filmstrip and ← → browse
+- **Notice you can hear**  -  soft bundled MP3 chime (optional custom upload) on Live hits and human clip opens
+- **CCTV-shaped UI**  -  Files / Humans / Live desks, tabbed Settings, wall-clock transport, day `cctv.json` motion graphs
+- **Windows installer**  -  GitHub Actions builds `V380Live-Setup.exe` on `main`
 
 ![File list with Motion badge](docs/files.jpg)
 
@@ -22,22 +26,23 @@ No V380 cloud login. Camera passwords stay on this PC and never enter the reposi
 
 ![Live view](docs/live.jpg)
 
-## What it does
+## What you get
 
-- **Live view** with multi-pane layouts when the camera stacks views
-- **Live recording** in up to 5-minute clips (continuous) or motion bursts
-- **Files desk**  -  Icons or List, day/hour groups, download/delete, hide-older per day
-- **Humans desk**  -  JPEG stills captured at the moment Live detects a person (layout / maximize / close like clip preview)
-- **Tabbed Settings**  -  Camera, Storage, Recording, and Human
+| Desk | Role |
+| --- | --- |
+| **Live** | Multi-pane layouts for stacked camera views; Motion / Continuous / Human badges |
+| **Files** | Icons or List, day/hour groups, download/delete, hide-older per day |
+| **Humans** | Detection stills with multi-frame filmstrip under each thumbnail |
+| **Settings** | Camera · Storage · Recording · Human |
 
 ## Settings
 
 | Tab | What you configure |
 | --- | --- |
 | **Camera** | Name, IP, device id, device username/password, save / check / remove |
-| **Storage** | Save folder, keep-local window (and SD download controls only if that feature is on) |
+| **Storage** | Save folder, keep-local window |
 | **Recording** | Off / Motion / Continuous, motion percent, minimum seconds, continue window |
-| **Human** | Detect on/off + score, notice sound on/off, Play / Upload MP3 / Use bundled |
+| **Human** | Detect on/off, score, **rescan seconds** (default 10), notice sound, Play / Upload MP3 |
 
 The last Settings tab you used is remembered in the browser.
 
@@ -61,13 +66,12 @@ The last Settings tab you used is remembered in the browser.
 
 ### Human detect
 
-- Toggle under **Settings → Human** (default **on**), score floor default **0.45**.
+- Toggle under **Settings → Human** (default **on**), score floor default **0.45**, rescan every **10** seconds while the burst is open.
 - Runs only while motion is above the minimum percent.
 - Engine: **TensorFlow.js** (CPU) + **COCO-SSD** `lite_mobilenet_v2` on a downscaled live JPEG (`jpeg-js`), class `person`.
-- On a hit: clip is **kept immediately** (no minimum-seconds wait). While the motion burst stays open, person checks repeat every **Rescan seconds** (default **10**); each hit adds another still under the same Humans thumbnail.
-- Stills live under `YYYY-MM-DD/humans/HHMMSS/000.jpg` (+ `001.jpg`…). Open **Humans** to browse; ← → steps through stills in the filmstrip.
-- Blue **Human** badge on Live, clip preview, and Files.
-- Soft ~1s MP3 chime (`public/sounds/human-chime.mp3`, optional custom upload via Settings). Plays on Live human hits and when you open a human-tagged clip preview (once per burst / clip open). Use **Play sound** to review anytime.
+- First hit: clip is **kept immediately**; JPEG saved as the Humans cover (`…/humans/HHMMSS/000.jpg`).
+- Later hits in the same burst append `001.jpg`, `002.jpg`, … Open **Humans** for the filmstrip; ← → steps stills.
+- Soft ~1s MP3 chime (`public/sounds/human-chime.mp3`, optional custom upload). Plays on Live human hits and when you open a human-tagged clip.
 
 Settings live in `runtime/live.json`. Custom chimes live in `runtime/human-chime.mp3`.
 
@@ -82,13 +86,13 @@ No admin rights required. The installer puts the app in the user profile, adds S
 1. **Find on network**, or **Scan V380** after signing in to the V380 app on this PC.
 2. Select the camera; enter device username and password.
 3. **Save camera**.
-4. Use **Settings**, **Files**, and **Live**.
+4. Use **Settings**, **Files**, **Humans**, and **Live**.
 
 Device login is the camera password from the V380 phone app (⋯ → **Settings** → **Password** → **Change device password**), not the V380 account email.
 
-Closing the page leaves recording rules running. The service restarts itself at 3:00.
+Closing the page leaves recording rules running. The service can restart itself at 3:00.
 
-### Files
+### Files & Humans
 
 Day and hour rows; Icons is the default. Badges:
 
@@ -96,9 +100,9 @@ Day and hour rows; Icons is the default. Badges:
 - **Motion**  -  motion-triggered live recording  
 - **Human** (blue)  -  person detected on that motion clip  
 
-**Download** / **Delete** on each icon. Delete removes the local copy only. Keep-limit auto-deletes stay crossed out until the keep window is raised. **Hide older** tucks earlier hours for a day without deleting.
+**Download** / **Delete** on each icon. Delete removes the local copy only. **Hide older** tucks earlier hours for a day without deleting.
 
-**Keep local videos** defaults to 30 days (one-in, one-out). Clear the amount to keep everything. Camera SD sync is off.
+**Keep local videos** defaults to 30 days (one-in, one-out). Clear the amount to keep everything.
 
 Open `http://localhost:8787` or `http://127.0.0.1:8787`.
 
@@ -106,10 +110,10 @@ Open `http://localhost:8787` or `http://127.0.0.1:8787`.
 
 ```mermaid
 flowchart LR
-  page[Setup page]
+  page[Desk UI]
   service[Live service]
   camera[V380 camera]
-  files[MP4 files]
+  files[MP4 + human stills]
   page --> service
   service -->|"TCP 8800"| camera
   service -->|"live / motion / human"| files
@@ -119,7 +123,7 @@ flowchart LR
 2. Login on TCP 8800; password wrapped with AES-128-ECB before it leaves the PC.
 3. Live decrypts HEVC once, fans MJPEG to browsers, and tees continuous or motion-gated MP4s.
 4. Motion diffs low-res gray frames; short bursts drop unless a person is found; continue window holds after motion fades.
-5. When motion is hot, a low-res person detector may run once per burst; a hit force-keeps the clip and can play the notice chime.
+5. While motion is hot, a low-res person detector rescans on an interval; hits force-keep the clip and append stills under one Humans thumbnail.
 
 ## Stack
 
@@ -165,14 +169,15 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 | `src/session.ts` | Discovery, login, media key |
 | `src/features.ts` | Feature flags (SD sync off) |
 | `src/cctv-day.ts` | Per-day `cctv.json` |
-| `src/live.ts` | Live hub, MJPEG fan-out, motion tee |
+| `src/live.ts` | Live hub, MJPEG fan-out, motion tee, human scan |
 | `src/live-record.ts` | Continuous / motion-gated recorder |
 | `src/live-settings.ts` | Record + human-detect + sound settings |
 | `src/human-detect.ts` | Motion-gated person check |
+| `src/human-shots.ts` | Multi-still Humans groups |
 | `src/motion.ts` | Frame motion detector |
 | `src/media.ts` | Saved clips, download, playback |
 | `src/keep.ts` | Local keep limit |
-| `public/index.html` | Desk UI (tabbed Settings) |
+| `public/index.html` | Desk UI (Files / Humans / Live) |
 | `public/sounds/human-chime.mp3` | Default human notice chime |
 | `INSTALL.md` | Windows install steps |
 | `installer/` | Inno Setup and launchers |
