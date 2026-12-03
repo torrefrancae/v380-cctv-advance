@@ -102,6 +102,28 @@ function jpegToRgbTensor(
   return tf.tensor3d(rgb, [height, width, 3]);
 }
 
+async function runDetect(jpegBuffer: Buffer, minScore: number): Promise<HumanDetectResult> {
+  const [model, tf, jpeg] = await Promise.all([
+    ensureModel(),
+    import("@tensorflow/tfjs"),
+    import("jpeg-js"),
+  ]);
+  const tensor = jpegToRgbTensor(tf, jpeg, jpegBuffer);
+  try {
+    const preds = await model.detect(tensor, 8, Math.max(0.1, minScore * 0.75));
+    let best = 0;
+    for (const pred of preds) {
+      if (pred.class !== "person") continue;
+      best = Math.max(best, Number(pred.score) || 0);
+    }
+    const found = best >= minScore;
+    return { found, score: Math.round(best * 1000) / 1000, ready: true };
+  } finally {
+    tensor.dispose();
+  }
+}
+
+/** Live path: rate-limited so motion sampling does not stack model runs. */
 export async function detectHumanInJpeg(jpegBuffer: Buffer | null | undefined): Promise<HumanDetectResult> {
   const settings = readLiveSettings();
   if (!settings.humanDetectEnabled) {
@@ -119,26 +141,9 @@ export async function detectHumanInJpeg(jpegBuffer: Buffer | null | undefined): 
   lastRunAt = now;
   inflight = (async () => {
     try {
-      const [model, tf, jpeg] = await Promise.all([
-        ensureModel(),
-        import("@tensorflow/tfjs"),
-        import("jpeg-js"),
-      ]);
-      const tensor = jpegToRgbTensor(tf, jpeg, jpegBuffer);
-      try {
-        const preds = await model.detect(tensor, 8, Math.max(0.1, settings.humanDetectMinScore * 0.75));
-        let best = 0;
-        for (const pred of preds) {
-          if (pred.class !== "person") continue;
-          best = Math.max(best, Number(pred.score) || 0);
-        }
-        const found = best >= settings.humanDetectMinScore;
-        lastResult = { found, score: Math.round(best * 1000) / 1000, ready: true };
-        if (found) logLine(`human-detect hit score=${lastResult.score}`);
-        return lastResult;
-      } finally {
-        tensor.dispose();
-      }
+      lastResult = await runDetect(jpegBuffer, settings.humanDetectMinScore);
+      if (lastResult.found) logLine(`human-detect hit score=${lastResult.score}`);
+      return lastResult;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       lastResult = { found: false, score: 0, ready: false, error: message };
@@ -149,4 +154,23 @@ export async function detectHumanInJpeg(jpegBuffer: Buffer | null | undefined): 
     }
   })();
   return inflight;
+}
+
+/** Batch / backfill path: every frame is scored (no live throttle). */
+export async function detectHumanInJpegStrict(
+  jpegBuffer: Buffer | null | undefined,
+  minScore?: number,
+): Promise<HumanDetectResult> {
+  const settings = readLiveSettings();
+  const floor = Number.isFinite(minScore) ? Number(minScore) : settings.humanDetectMinScore;
+  if (!jpegBuffer?.length) return { found: false, score: 0, ready: Boolean(modelPromise) };
+  try {
+    const result = await runDetect(jpegBuffer, floor);
+    if (result.found) logLine(`human-detect backfill hit score=${result.score}`);
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logLine(`human-detect backfill error: ${message}`);
+    return { found: false, score: 0, ready: false, error: message };
+  }
 }

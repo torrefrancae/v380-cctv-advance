@@ -54,10 +54,15 @@ export function resolveHumanShot(outDir: string | undefined, file: string): stri
 }
 
 /** Save the live JPEG used for a person hit under recordings/YYYY-MM-DD/humans/. */
-export function saveHumanShot(outDir: string | undefined, jpeg: Buffer, score = 0): string | null {
+export function saveHumanShot(
+  outDir: string | undefined,
+  jpeg: Buffer,
+  score = 0,
+  at: Date = new Date(),
+): string | null {
   if (!jpeg?.length || !outDir) return null;
   const dir = resolveOutDir(outDir);
-  const { day, time } = stampParts();
+  const { day, time } = stampParts(at);
   const folder = path.join(dir, day, "humans");
   fs.mkdirSync(folder, { recursive: true });
   const name = nextShotName(folder, time);
