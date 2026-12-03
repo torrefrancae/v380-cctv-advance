@@ -23,13 +23,13 @@ Nothing here signs in to a V380 cloud account. Camera passwords stay on this PC 
 
 ## Recording modes
 
-While **Live** is open, the top-right control cycles:
+While **Live** is open, the top-right control cycles. **Record motion** is the default.
 
 | Mode | Behavior | Files badge |
 | --- | --- | --- |
 | **Record off** | Watch only | - |
+| **Record motion** (default) | Save while motion is seen; stop 10 seconds after the last movement; still caps at 5 minutes | **Motion** |
 | **Record always** | Continuous save, new file every 5 minutes | **Streamed** |
-| **Record motion** | Save while motion is seen; stop 10 seconds after the last movement; still caps at 5 minutes | **Motion** |
 
 The choice is stored on the PC in `runtime/live.json`, so a restart keeps it.
 

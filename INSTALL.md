@@ -51,7 +51,7 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 3. Click **Find on network** and select the camera. **Scan V380** is only for a PC that already has the V380 app installed and signed in.
 4. Enter the **username** and **password** you set in the phone app.
 5. Click **Save camera**, or click **Start download**.
-6. Use **Live** for the current picture. Top right cycles **Record off**, **Record always** (5-minute clips), and **Record motion** (records while there is movement, stops 10 seconds after motion ends).
+6. Use **Live** for the current picture. Top right cycles **Record off**, **Record motion** (default: records while there is movement, stops 10 seconds after motion ends), and **Record always** (continuous 5-minute clips).
 7. **Files** shows Icons or List. **Streamed** and **Motion** badges mark live-saved clips. **Download** and **Delete** sit on each still.
 8. Open **Settings** to change how long local videos are kept, then **Apply keep**. The default is 30 days. The camera SD card is not changed.
 

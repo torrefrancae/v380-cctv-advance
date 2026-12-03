@@ -563,8 +563,8 @@
     let liveSegmentSeconds = 300;
 
     function nextLiveRecordMode(mode) {
-      if (mode === "off") return "always";
-      if (mode === "always") return "motion";
+      if (mode === "off") return "motion";
+      if (mode === "motion") return "always";
       return "off";
     }
 
@@ -576,13 +576,13 @@
       liveRecordToggle.setAttribute("aria-pressed", liveRecordMode === "off" ? "false" : "true");
       if (liveRecordMode === "off") {
         liveRecordToggle.textContent = "Record off";
-        liveRecordToggle.title = "Live view only. Click for continuous 5-minute clips.";
+        liveRecordToggle.title = "Live view only. Click for motion recording (default).";
       } else if (liveRecordMode === "always") {
         liveRecordToggle.textContent = "Record always";
-        liveRecordToggle.title = "Saving continuously in " + minutes + "-minute clips. Click for motion-only recording.";
+        liveRecordToggle.title = "Saving continuously in " + minutes + "-minute clips. Click to turn recording off.";
       } else {
         liveRecordToggle.textContent = "Record motion";
-        liveRecordToggle.title = "Saves while motion is seen, then stops 10 seconds after it ends. Max clip " + minutes + " minutes. Click to turn off.";
+        liveRecordToggle.title = "Default. Saves while motion is seen, then stops 10 seconds after it ends. Max clip " + minutes + " minutes. Click for continuous recording.";
       }
     }
 

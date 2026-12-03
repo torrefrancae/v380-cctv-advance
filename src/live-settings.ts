@@ -23,7 +23,7 @@ function clampSensitivity(value: unknown): number {
 function normalizeMode(value: unknown, fallbackRecord?: boolean): LiveRecordMode {
   if (value === "off" || value === "always" || value === "motion") return value;
   if (fallbackRecord === false) return "off";
-  return "always";
+  return "motion";
 }
 
 export function readLiveSettings(): LiveSettings {
@@ -34,7 +34,7 @@ export function readLiveSettings(): LiveSettings {
       motionSensitivity: clampSensitivity(saved.motionSensitivity ?? 100),
     };
   } catch {
-    return { mode: "always", motionSensitivity: 100 };
+    return { mode: "motion", motionSensitivity: 100 };
   }
 }
 
@@ -46,8 +46,8 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
   const current = readLiveSettings();
   let mode = current.mode;
   if (patch.mode) mode = normalizeMode(patch.mode);
-  else if (typeof patch.enabled === "boolean") mode = patch.enabled ? (current.mode === "off" ? "always" : current.mode) : "off";
-  else if (typeof patch.record === "boolean") mode = patch.record ? (current.mode === "off" ? "always" : current.mode) : "off";
+  else if (typeof patch.enabled === "boolean") mode = patch.enabled ? (current.mode === "off" ? "motion" : current.mode) : "off";
+  else if (typeof patch.record === "boolean") mode = patch.record ? (current.mode === "off" ? "motion" : current.mode) : "off";
   const next: LiveSettings = {
     mode,
     motionSensitivity: patch.motionSensitivity === undefined
