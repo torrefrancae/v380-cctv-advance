@@ -50,11 +50,11 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 2. Setup stays open while the program starts. The first start can take a minute. The browser opens `http://localhost:8787` only after that page answers. You do not type that address. `http://127.0.0.1:8787` still opens the same page.
 3. Click **Find on network** and select the camera. **Scan V380** is only for a PC that already has the V380 app installed and signed in.
 4. Enter the **username** and **password** you set in the phone app.
-5. Click **Save camera**, or click **Start download**.
+5. Click **Save camera**.
 6. In **Settings**, set **Live recording** to **Motion** (default), **Continuous**, or **Off**, then **Apply live recording**. **Live** shows a Motion or Continuous badge only while a clip is being saved.
 7. **Files** shows Icons or List. **Streamed** and **Motion** badges mark live-saved clips. **Download** and **Delete** sit on each still.
 8. Open **Settings** to change how long local videos are kept, then **Apply keep**. The default is 30 days. The camera SD card is not changed.
 
-The next time, choose the camera under **Saved cameras**. Closing the page leaves downloads and the record mode running. **Pause** holds a download, and **Play** continues from the clips already saved.
+The next time, choose the camera under **Saved cameras**. Closing the page leaves the record mode running.
 
 A desktop and Start menu shortcut named **V380 Capture** opens the page again.

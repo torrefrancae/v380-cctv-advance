@@ -8,7 +8,8 @@ import { ensureFfmpeg, ffmpegStatus } from "./ffmpeg-setup.js";
 import { recentDays, runSync, type SyncEvent } from "./job.js";
 import { discover, login, type CameraConfig } from "./session.js";
 import { cancelPreview, clipInfo, dayFolder, pipeDownload, pipeFile, previewFile, previewStatus, resolveClip, resolveDownload, resolveOutDir } from "./media.js";
-import { msUntilThreeAm, readDuty, writeDuty } from "./duty.js";
+import { clearDuty, msUntilThreeAm, readDuty, writeDuty } from "./duty.js";
+import { SD_SYNC_ENABLED } from "./features.js";
 import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, writeKeep } from "./keep.js";
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
 import { applyLiveRecordPreference, liveMotionPercent, stopLive, streamLive } from "./live.js";
@@ -129,6 +130,7 @@ async function cameraFrom(body: StartBody): Promise<CameraConfig> {
 }
 
 async function startSync(body: StartBody) {
+  if (!SD_SYNC_ENABLED) throw new Error("SD card syncing is turned off");
   if (active) throw new Error("A download is already running");
   const config = await cameraFrom(body);
   rememberCamera({
@@ -213,6 +215,7 @@ function holdDuty(on: boolean) {
 }
 
 function resumeDuty() {
+  if (!SD_SYNC_ENABLED) return;
   const duty = readDuty();
   if (!duty || duty.paused || paused || active) return;
   void startSync({
@@ -371,6 +374,7 @@ const server = http.createServer(async (req, res) => {
         liveMotionMinPercent: readLiveSettings().motionMinPercent,
         liveMotionMinSeconds: readLiveSettings().motionMinSeconds,
         liveSegmentSeconds: LIVE_SEGMENT_SECONDS,
+        sdSyncEnabled: SD_SYNC_ENABLED,
       });
       return;
     }
@@ -428,11 +432,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/sync") {
+      if (!SD_SYNC_ENABLED) throw new Error("SD card syncing is turned off");
       await startSync(await readJson(req));
       send(res, 202, { ok: true, cameras: savedCameras() });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/pause") {
+      if (!SD_SYNC_ENABLED) throw new Error("SD card syncing is turned off");
       if (!active && !readDuty()) throw new Error("Nothing is downloading");
       holdDuty(true);
       emit({ type: "paused" });
@@ -441,6 +447,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/resume") {
+      if (!SD_SYNC_ENABLED) throw new Error("SD card syncing is turned off");
       const duty = readDuty();
       if (!duty) throw new Error("Nothing is paused");
       holdDuty(false);
@@ -560,8 +567,13 @@ server.listen(port, "0.0.0.0", () => {
   void ensureFfmpeg().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
   });
-  paused = Boolean(readDuty()?.paused);
-  resumeDuty();
+  if (!SD_SYNC_ENABLED) {
+    clearDuty();
+    paused = false;
+  } else {
+    paused = Boolean(readDuty()?.paused);
+    resumeDuty();
+  }
   const sweep = setInterval(() => sweepOldVideos(), 15_000);
   sweep.unref();
   const restart = setTimeout(() => {

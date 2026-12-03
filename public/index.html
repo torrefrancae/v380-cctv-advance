@@ -314,7 +314,7 @@
         </div>
       </div>
     </div>
-    <p class="lead">Watch live, record on motion or on a timer, and sync SD card clips from a V380 camera on this network. Save the camera once. Closing this page leaves downloads and recording rules running.</p>
+    <p class="lead">Watch live and record on motion or on a timer from a V380 camera on this network. Save the camera once. Closing this page leaves recording rules running.</p>
     <div id="ffmpeg" class="warn" hidden>Downloading ffmpeg. This happens once.</div>
     <div class="workspace cameras-closed">
       <aside>
@@ -401,7 +401,7 @@
             <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Camera password">
           </div>
         </fieldset>
-        <fieldset class="group">
+        <fieldset class="group" id="download-group" hidden>
           <legend>What to download</legend>
           <div class="field">
             <label for="days">Days to download</label>
@@ -429,7 +429,7 @@
           </div>
           <div class="field">
             <label for="keepUnit">Then delete older</label>
-            <p class="field-hint">Minutes, hours, days, weeks, or months. Old files past this limit are deleted on this PC, not on the camera. Raise this later to download a deleted clip again.</p>
+            <p class="field-hint">Minutes, hours, days, weeks, or months. Old files past this limit are deleted on this PC, not on the camera.</p>
             <select id="keepUnit" name="keepUnit">
               <option value="minutes">Minutes</option>
               <option value="hours">Hours</option>
@@ -465,8 +465,8 @@
           </div>
         </fieldset>
         <div class="actions">
-          <button type="submit" id="start">Start download</button>
-          <button type="button" id="save" class="secondary">Save camera</button>
+          <button type="submit" id="start" hidden>Start download</button>
+          <button type="button" id="save">Save camera</button>
           <button type="button" id="check" class="secondary">Check login</button>
           <button type="button" id="remove" class="secondary">Remove</button>
         </div>
@@ -749,9 +749,11 @@
     const check = document.querySelector("#check");
     const start = document.querySelector("#start");
     const pause = document.querySelector("#pause");
+    const downloadGroup = document.querySelector("#download-group");
     const remove = document.querySelector("#remove");
     const applyKeep = document.querySelector("#applyKeep");
     const form = document.querySelector("#form");
+    let sdSyncEnabled = false;
     let busy = false;
     let foundCameras = [];
     let clipFiles = [];
@@ -811,11 +813,23 @@
     }
 
     function syncPauseButton() {
+      if (!sdSyncEnabled) {
+        pause.hidden = true;
+        pause.disabled = true;
+        return;
+      }
       const show = busy || paused;
       pause.hidden = !show;
       pause.disabled = !show;
       pause.textContent = paused && !busy ? "Play" : "Pause";
       pause.classList.toggle("play", paused && !busy);
+    }
+
+    function applySdSyncUi(on) {
+      sdSyncEnabled = Boolean(on);
+      if (downloadGroup) downloadGroup.hidden = !sdSyncEnabled;
+      start.hidden = !sdSyncEnabled;
+      syncPauseButton();
     }
 
     function clipTime(file) {
@@ -2393,6 +2407,10 @@
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (!sdSyncEnabled) {
+        save.click();
+        return;
+      }
       halted = false;
       paused = false;
       resuming = false;
@@ -2712,6 +2730,7 @@
       const box = document.querySelector("#ffmpeg");
       try {
         const body = await (await fetch("/api/status")).json();
+        if ("sdSyncEnabled" in body) applySdSyncUi(body.sdSyncEnabled);
         if (body.ffmpeg) {
           box.hidden = true;
           return;
@@ -2741,6 +2760,8 @@
     renderFound();
     window.addEventListener("popstate", () => { applyRoute().catch(() => undefined); });
     fetch("/api/status").then((response) => response.json()).then((body) => {
+      if ("sdSyncEnabled" in body) applySdSyncUi(body.sdSyncEnabled);
+      if (!sdSyncEnabled) return;
       if (body.paused && !body.running) {
         paused = true;
         halted = true;

@@ -1,6 +1,6 @@
 {
   "name": "v380-capture",
-  "description": "Record, motion-capture, and sync V380 camera clips to a PC over the local network.",
+  "description": "Record and motion-capture V380 camera clips to a PC over the local network.",
   "private": true,
   "type": "module",
   "scripts": {

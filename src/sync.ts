@@ -1,5 +1,6 @@
 import path from "node:path";
 import { appRoot } from "./app-root.js";
+import { SD_SYNC_ENABLED } from "./features.js";
 import { ensureFfmpeg } from "./ffmpeg-setup.js";
 import { recentDays, runSync } from "./job.js";
 import { cameraConfig, loadEnv } from "./session.js";
@@ -12,6 +13,11 @@ function arg(name: string): string | undefined {
 }
 
 async function main() {
+  if (!SD_SYNC_ENABLED) {
+    console.error("SD card syncing is turned off");
+    process.exitCode = 1;
+    return;
+  }
   if (process.argv.includes("--help")) {
     console.log("Usage: npm run sync -- [--days N] [--date YYYY-MM-DD] [--out dir] [--limit N] [--host ip]");
     console.log("Copies SD card recordings to recordings/ and skips files already saved.");
