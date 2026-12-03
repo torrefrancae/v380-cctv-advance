@@ -1,6 +1,6 @@
 # V380 Live
 
-Local CCTV desk for V380 cameras on the same network: live view, motion-gated recording, and a low-res person check that can keep a clip the moment someone appears.
+A local CCTV desk for V380 cameras on the same network: shared live view, motion-gated recording, and a low-res person check that can keep a clip the moment someone appears.
 
 No V380 cloud login. Camera passwords stay on this PC and never enter the repository.
 
@@ -8,11 +8,12 @@ No V380 cloud login. Camera passwords stay on this PC and never enter the reposi
 
 ## Highlights
 
-- **One camera pull, many browsers**  -  HEVC is decrypted once; MJPEG fans out to every open Live tab
-- **Motion that earns its keep**  -  percent + minimum seconds gates, soft continue window, running qualify readout
+- **One camera pull, many browsers**  -  HEVC decrypts once; MJPEG fans out to every open Live tab
+- **Motion that earns its keep**  -  percent + minimum-seconds gates, soft continue window, running qualify readout on the badge
 - **Human detect when it matters**  -  COCO-SSD lite runs only after motion rises; a hit force-keeps the clip and stops further person scans for that burst
-- **Clear desk UI**  -  Motion / Streamed / blue Human badges on Files, Live, and clip preview, plus a soft chime on human hits
-- **Clip transport that reads like CCTV**  -  left: wall-clock time at the playhead; right: relative `00:00 / duration`
+- **Notice you can hear**  -  soft bundled MP3 chime (optional custom upload) on Live hits and human clip previews
+- **Settings that stay organized**  -  Camera / Storage / Recording / Human tabs, with Play sound for quick review
+- **Clip transport that reads like CCTV**  -  left: wall-clock at the playhead; right: relative `00:00 / duration`
 - **Day graph file**  -  each recording day writes `cctv.json` (clip id, motion samples, optional human flags)
 
 ![File list with Motion badge](docs/files.jpg)
@@ -26,11 +27,22 @@ No V380 cloud login. Camera passwords stay on this PC and never enter the reposi
 - **Live view** with multi-pane layouts when the camera stacks views
 - **Live recording** in up to 5-minute clips (continuous) or motion bursts
 - **Files desk**  -  Icons or List, day/hour groups, download/delete, hide-older per day
-- **Settings** for motion thresholds, continue window, and human detect score
+- **Tabbed Settings**  -  Camera, Storage, Recording, and Human
+
+## Settings
+
+| Tab | What you configure |
+| --- | --- |
+| **Camera** | Name, IP, device id, device username/password, save / check / remove |
+| **Storage** | Save folder, keep-local window (and SD download controls only if that feature is on) |
+| **Recording** | Off / Motion / Continuous, motion percent, minimum seconds, continue window |
+| **Human** | Detect on/off + score, notice sound on/off, Play / Upload MP3 / Use bundled |
+
+The last Settings tab you used is remembered in the browser.
 
 ## Recording modes
 
-**Settings → Live recording**. **Motion** is the default. The Live badge appears only while a clip is actually saving:
+**Settings → Recording**. **Motion** is the default. The Live badge appears only while a clip is actually saving:
 
 | Settings mode | Live badge while saving | Files badge on saved clips |
 | --- | --- | --- |
@@ -48,14 +60,14 @@ No V380 cloud login. Camera passwords stay on this PC and never enter the reposi
 
 ### Human detect
 
-- Toggle in Settings (default **on**), score floor default **0.45**.
+- Toggle under **Settings → Human** (default **on**), score floor default **0.45**.
 - Runs only while motion is above the minimum percent.
 - Engine: **TensorFlow.js** (CPU) + **COCO-SSD** `lite_mobilenet_v2` on a downscaled live JPEG (`jpeg-js`), class `person`.
 - On a hit: clip is **kept immediately** (no minimum-seconds wait), human scanning **stops for that burst**, and motion continue/cut rules finish the file.
 - Blue **Human** badge on Live, clip preview, and Files.
-- Soft ~1.4s two-note chime on Live human hits and again when you open a human-tagged clip preview (once per burst / clip open).
+- Soft ~1s MP3 chime (`public/sounds/human-chime.mp3`, optional custom upload via Settings). Plays on Live human hits and when you open a human-tagged clip preview (once per burst / clip open). Use **Play sound** to review anytime.
 
-Settings live in `runtime/live.json`.
+Settings live in `runtime/live.json`. Custom chimes live in `runtime/human-chime.mp3`.
 
 Each day folder gets `cctv.json`: clip id → motion graph (`t` ms, `p` percent) and optional human fields. `GET /api/cctv?day=YYYY-MM-DD`.
 
@@ -105,7 +117,7 @@ flowchart LR
 2. Login on TCP 8800; password wrapped with AES-128-ECB before it leaves the PC.
 3. Live decrypts HEVC once, fans MJPEG to browsers, and tees continuous or motion-gated MP4s.
 4. Motion diffs low-res gray frames; short bursts drop unless a person is found; continue window holds after motion fades.
-5. When motion is hot, a low-res person detector may run once per burst; a hit force-keeps the clip.
+5. When motion is hot, a low-res person detector may run once per burst; a hit force-keeps the clip and can play the notice chime.
 
 ## Stack
 
@@ -113,8 +125,8 @@ flowchart LR
 | --- | --- |
 | Runtime | Node.js 20 (ESM), TypeScript |
 | HTTP | Node `http` (no Express) |
-| UI | Vanilla HTML / CSS / JS (`public/index.html`) |
-| Notice sound | Web Audio API soft sine chime |
+| UI | Vanilla HTML / CSS / JS desk with tabbed Settings |
+| Notice sound | Bundled MP3 + optional custom upload; Web Audio fallback |
 | Media | ffmpeg (HEVC, MJPEG, gray motion frames) |
 | Motion | Custom frame-diff @ 160×90 |
 | Human detect | `@tensorflow/tfjs` + `@tensorflow-models/coco-ssd` + `jpeg-js` |
@@ -153,12 +165,13 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 | `src/cctv-day.ts` | Per-day `cctv.json` |
 | `src/live.ts` | Live hub, MJPEG fan-out, motion tee |
 | `src/live-record.ts` | Continuous / motion-gated recorder |
-| `src/live-settings.ts` | Record + human-detect settings |
+| `src/live-settings.ts` | Record + human-detect + sound settings |
 | `src/human-detect.ts` | Motion-gated person check |
 | `src/motion.ts` | Frame motion detector |
 | `src/media.ts` | Saved clips, download, playback |
 | `src/keep.ts` | Local keep limit |
-| `public/index.html` | Desk UI |
+| `public/index.html` | Desk UI (tabbed Settings) |
+| `public/sounds/human-chime.mp3` | Default human notice chime |
 | `INSTALL.md` | Windows install steps |
 | `installer/` | Inno Setup and launchers |
 | `docs/` | Screenshots |
@@ -168,3 +181,4 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 - `.env` and `runtime/` are gitignored  -  do not commit passwords or recordings.
 - Saved camera logins stay in `runtime/` on that PC.
 - Live rules stay in `runtime/live.json` on that PC.
+- Optional custom chime stays in `runtime/human-chime.mp3` on that PC.

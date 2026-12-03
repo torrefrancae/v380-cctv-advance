@@ -245,6 +245,25 @@
     aside h2:first-child { margin-top: 0; }
     .group { border: 1px solid var(--line); border-radius: 14px; background: #f8fafb; margin: 0 0 14px; padding: 8px 16px 16px; }
     .group legend { font-weight: 680; padding: 0 6px; }
+    .settings-tabs {
+      display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; padding: 4px;
+      background: #eef2f5; border: 1px solid var(--line); border-radius: 14px;
+    }
+    .settings-tab {
+      border: 0; background: transparent; color: #3d4650; border-radius: 10px;
+      padding: 8px 12px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+    }
+    .settings-tab:hover { background: rgba(255,255,255,0.7); }
+    .settings-tab[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(26,29,33,0.08); }
+    .settings-panel { display: none; margin: 0; }
+    .settings-panel.active { display: block; }
+    .settings-panel > .group { margin-bottom: 12px; }
+    .settings-panel > .group:last-child { margin-bottom: 0; }
+    .sound-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; justify-content: flex-start; }
+    .file-pick {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 8px;
+      cursor: pointer; border: 1px solid #c9c2b6; background: #f7f4ef; font: inherit; font-size: 14px;
+    }
     .field { margin-top: 14px; }
     label { display: block; font-size: 13px; font-weight: 650; margin: 0 0 4px; color: #2a3036; }
     .field-hint, .hint { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
@@ -425,141 +444,194 @@
           </div>
         </div>
       <form id="form">
-        <fieldset class="group">
-          <legend>Camera</legend>
-          <div class="field">
-            <label for="name">Name</label>
-            <p class="field-hint">The name shown under Saved cameras. For example, Kitchen.</p>
-            <input id="name" name="name" autocomplete="off" placeholder="Kitchen">
-          </div>
-          <div class="field">
-            <label for="host">Camera IP</label>
-            <p class="field-hint">Filled in when you choose a camera from Find on network.</p>
-            <input id="host" name="host" autocomplete="off" required placeholder="Camera address">
-          </div>
-          <div class="field">
-            <label for="deviceId">Device ID</label>
-            <p class="field-hint">The number the camera sends when it is found on this network.</p>
-            <input id="deviceId" name="deviceId" inputmode="numeric" autocomplete="off" required placeholder="Device ID">
-          </div>
-        </fieldset>
-        <fieldset class="group">
-          <legend>Username and password</legend>
-          <div class="guide">
-            <p>Set these in the V380 app on Android or iOS. Then type the same ones here.</p>
-            <ol>
-              <li>Open the camera in the V380 app.</li>
-              <li>Tap the three dots at the top right of the camera.</li>
-              <li>Tap <strong>Settings</strong>.</li>
-              <li>Tap <strong>Password</strong>.</li>
-              <li>Tap <strong>Change device password</strong>.</li>
-              <li>Set a username and a password. Enter the password twice so you do not forget it.</li>
-            </ol>
-            <p>This is the camera login. It is not the V380 account email or account password.</p>
-          </div>
-          <div class="field">
-            <label for="username">Username</label>
-            <p class="field-hint">The username you just set in the phone app.</p>
-            <input id="username" name="username" autocomplete="username" required placeholder="Camera username">
-          </div>
-          <div class="field">
-            <label for="password">Password</label>
-            <p class="field-hint">The password you just set in the phone app. Leave it blank later to keep the saved one.</p>
-            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Camera password">
-          </div>
-        </fieldset>
-        <fieldset class="group" id="download-group" hidden>
-          <legend>What to download</legend>
-          <div class="field">
-            <label for="days">Days to download</label>
-            <p class="field-hint">How many recent days to copy. 7 includes today and the six days before it.</p>
-            <input id="days" name="days" type="number" min="1" max="60" value="7">
-          </div>
-          <div class="field">
-            <label for="date">Or one date</label>
-            <p class="field-hint">Fill this only when you want a single day instead of the range above.</p>
-            <input id="date" name="date" type="date">
-          </div>
-        </fieldset>
-        <fieldset class="group">
-          <legend>On this PC</legend>
-          <div class="field">
-            <label for="outDir">Save folder</label>
-            <p class="field-hint">Where the MP4 files are stored on this PC.</p>
-            <input id="outDir" name="outDir" value="recordings">
-          </div>
-          <p class="alert" role="status">Old videos are deleted on this PC only. The camera SD card is not changed.</p>
-          <div class="field">
-            <label for="keepAmount">Keep local videos</label>
-            <p class="field-hint">30 days is the default. An older video on this PC is deleted only when a new one is saved: one in, one out. Clear the number to keep every saved video.</p>
-            <input id="keepAmount" name="keepAmount" type="number" min="1" step="1" value="30" placeholder="30">
-          </div>
-          <div class="field">
-            <label for="keepUnit">Then delete older</label>
-            <p class="field-hint">Minutes, hours, days, weeks, or months. Old files past this limit are deleted on this PC, not on the camera.</p>
-            <select id="keepUnit" name="keepUnit">
-              <option value="minutes">Minutes</option>
-              <option value="hours">Hours</option>
-              <option value="days" selected>Days</option>
-              <option value="weeks">Weeks</option>
-              <option value="months">Months</option>
-            </select>
-          </div>
-          <div class="field">
-            <button type="button" id="applyKeep">Apply keep</button>
-          </div>
-          <div class="field">
-            <label for="liveRecordMode">Live recording</label>
-            <p class="field-hint">Default is motion. While Live is open, Motion or Continuous badges appear only when a clip is actually being saved. Off shows no badge.</p>
-            <select id="liveRecordMode" name="liveRecordMode">
-              <option value="motion" selected>Motion (default)</option>
-              <option value="always">Continuous (5-minute clips)</option>
-              <option value="off">Off</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="motionMinPercent">Motion minimum percent</label>
-            <p class="field-hint">Only count frames where more than this share of pixels changed. Default 2.</p>
-            <input id="motionMinPercent" name="motionMinPercent" type="number" min="0.1" max="100" step="0.1" value="2">
-          </div>
-          <div class="field">
-            <label for="motionMinSeconds">Motion minimum seconds</label>
-            <p class="field-hint">A motion clip is kept only if qualifying motion lasts at least this long. Shorter bursts are discarded. Default 4.</p>
-            <input id="motionMinSeconds" name="motionMinSeconds" type="number" min="1" max="300" step="1" value="4">
-          </div>
-          <div class="field">
-            <label for="motionHoldSeconds">Motion continue seconds</label>
-            <p class="field-hint">After motion drops below the minimum percent, keep recording for this many more seconds, then cut. Default 10.</p>
-            <input id="motionHoldSeconds" name="motionHoldSeconds" type="number" min="1" max="120" step="1" value="10">
-          </div>
-          <div class="field">
-            <label for="motionHoldPercent">Motion continue percent</label>
-            <p class="field-hint">While that continue window is open, motion above this softer percent resets the continue timer. It does not start a new clip. Default 0.5.</p>
-            <input id="motionHoldPercent" name="motionHoldPercent" type="number" min="0.1" max="100" step="0.1" value="0.5">
-          </div>
-          <div class="field">
-            <label for="humanDetectEnabled">Human detect (low quality)</label>
-            <p class="field-hint">When motion is above the minimum percent, run a low-res person check on the live picture. If a person is found, keep the clip immediately — no minimum-seconds wait.</p>
-            <select id="humanDetectEnabled" name="humanDetectEnabled">
-              <option value="on" selected>On (default)</option>
-              <option value="off">Off</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="humanDetectMinScore">Human detect score</label>
-            <p class="field-hint">Minimum person confidence from 0.1 to 0.95. Default 0.45. Lower catches more; higher is stricter.</p>
-            <input id="humanDetectMinScore" name="humanDetectMinScore" type="number" min="0.1" max="0.95" step="0.05" value="0.45">
-          </div>
-          <div class="field">
-            <button type="button" id="applyLiveRecord">Apply live recording</button>
-          </div>
-        </fieldset>
-        <div class="actions">
-          <button type="submit" id="start" hidden>Start download</button>
-          <button type="button" id="save">Save camera</button>
-          <button type="button" id="check" class="secondary">Check login</button>
-          <button type="button" id="remove" class="secondary">Remove</button>
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+          <button type="button" class="settings-tab" role="tab" id="tab-camera" data-tab="camera" aria-controls="panel-camera" aria-selected="true">Camera</button>
+          <button type="button" class="settings-tab" role="tab" id="tab-storage" data-tab="storage" aria-controls="panel-storage" aria-selected="false">Storage</button>
+          <button type="button" class="settings-tab" role="tab" id="tab-recording" data-tab="recording" aria-controls="panel-recording" aria-selected="false">Recording</button>
+          <button type="button" class="settings-tab" role="tab" id="tab-human" data-tab="human" aria-controls="panel-human" aria-selected="false">Human</button>
         </div>
+
+        <div id="panel-camera" class="settings-panel active" role="tabpanel" aria-labelledby="tab-camera" data-tab="camera">
+          <fieldset class="group">
+            <legend>Camera</legend>
+            <div class="field">
+              <label for="name">Name</label>
+              <p class="field-hint">The name shown under Saved cameras. For example, Kitchen.</p>
+              <input id="name" name="name" autocomplete="off" placeholder="Kitchen">
+            </div>
+            <div class="field">
+              <label for="host">Camera IP</label>
+              <p class="field-hint">Filled in when you choose a camera from Find on network.</p>
+              <input id="host" name="host" autocomplete="off" required placeholder="Camera address">
+            </div>
+            <div class="field">
+              <label for="deviceId">Device ID</label>
+              <p class="field-hint">The number the camera sends when it is found on this network.</p>
+              <input id="deviceId" name="deviceId" inputmode="numeric" autocomplete="off" required placeholder="Device ID">
+            </div>
+          </fieldset>
+          <fieldset class="group">
+            <legend>Username and password</legend>
+            <div class="guide">
+              <p>Set these in the V380 app on Android or iOS. Then type the same ones here.</p>
+              <ol>
+                <li>Open the camera in the V380 app.</li>
+                <li>Tap the three dots at the top right of the camera.</li>
+                <li>Tap <strong>Settings</strong>.</li>
+                <li>Tap <strong>Password</strong>.</li>
+                <li>Tap <strong>Change device password</strong>.</li>
+                <li>Set a username and a password. Enter the password twice so you do not forget it.</li>
+              </ol>
+              <p>This is the camera login. It is not the V380 account email or account password.</p>
+            </div>
+            <div class="field">
+              <label for="username">Username</label>
+              <p class="field-hint">The username you just set in the phone app.</p>
+              <input id="username" name="username" autocomplete="username" required placeholder="Camera username">
+            </div>
+            <div class="field">
+              <label for="password">Password</label>
+              <p class="field-hint">The password you just set in the phone app. Leave it blank later to keep the saved one.</p>
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Camera password">
+            </div>
+            <div class="actions">
+              <button type="button" id="save">Save camera</button>
+              <button type="button" id="check" class="secondary">Check login</button>
+              <button type="button" id="remove" class="secondary">Remove</button>
+            </div>
+          </fieldset>
+        </div>
+
+        <div id="panel-storage" class="settings-panel" role="tabpanel" aria-labelledby="tab-storage" data-tab="storage" hidden>
+          <fieldset class="group">
+            <legend>On this PC</legend>
+            <div class="field">
+              <label for="outDir">Save folder</label>
+              <p class="field-hint">Where the MP4 files are stored on this PC.</p>
+              <input id="outDir" name="outDir" value="recordings">
+            </div>
+            <p class="alert" role="status">Old videos are deleted on this PC only. The camera SD card is not changed.</p>
+            <div class="field">
+              <label for="keepAmount">Keep local videos</label>
+              <p class="field-hint">30 days is the default. An older video on this PC is deleted only when a new one is saved: one in, one out. Clear the number to keep every saved video.</p>
+              <input id="keepAmount" name="keepAmount" type="number" min="1" step="1" value="30" placeholder="30">
+            </div>
+            <div class="field">
+              <label for="keepUnit">Then delete older</label>
+              <p class="field-hint">Minutes, hours, days, weeks, or months. Old files past this limit are deleted on this PC, not on the camera.</p>
+              <select id="keepUnit" name="keepUnit">
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+                <option value="days" selected>Days</option>
+                <option value="weeks">Weeks</option>
+                <option value="months">Months</option>
+              </select>
+            </div>
+            <div class="field">
+              <button type="button" id="applyKeep">Apply keep</button>
+            </div>
+          </fieldset>
+          <fieldset class="group" id="download-group" hidden>
+            <legend>What to download</legend>
+            <div class="field">
+              <label for="days">Days to download</label>
+              <p class="field-hint">How many recent days to copy. 7 includes today and the six days before it.</p>
+              <input id="days" name="days" type="number" min="1" max="60" value="7">
+            </div>
+            <div class="field">
+              <label for="date">Or one date</label>
+              <p class="field-hint">Fill this only when you want a single day instead of the range above.</p>
+              <input id="date" name="date" type="date">
+            </div>
+            <div class="actions">
+              <button type="submit" id="start" hidden>Start download</button>
+            </div>
+          </fieldset>
+        </div>
+
+        <div id="panel-recording" class="settings-panel" role="tabpanel" aria-labelledby="tab-recording" data-tab="recording" hidden>
+          <fieldset class="group">
+            <legend>Live recording</legend>
+            <div class="field">
+              <label for="liveRecordMode">Mode</label>
+              <p class="field-hint">Default is motion. While Live is open, Motion or Continuous badges appear only when a clip is actually being saved. Off shows no badge.</p>
+              <select id="liveRecordMode" name="liveRecordMode">
+                <option value="motion" selected>Motion (default)</option>
+                <option value="always">Continuous (5-minute clips)</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="motionMinPercent">Motion minimum percent</label>
+              <p class="field-hint">Only count frames where more than this share of pixels changed. Default 2.</p>
+              <input id="motionMinPercent" name="motionMinPercent" type="number" min="0.1" max="100" step="0.1" value="2">
+            </div>
+            <div class="field">
+              <label for="motionMinSeconds">Motion minimum seconds</label>
+              <p class="field-hint">A motion clip is kept only if qualifying motion lasts at least this long. Shorter bursts are discarded. Default 4.</p>
+              <input id="motionMinSeconds" name="motionMinSeconds" type="number" min="1" max="300" step="1" value="4">
+            </div>
+            <div class="field">
+              <label for="motionHoldSeconds">Motion continue seconds</label>
+              <p class="field-hint">After motion drops below the minimum percent, keep recording for this many more seconds, then cut. Default 10.</p>
+              <input id="motionHoldSeconds" name="motionHoldSeconds" type="number" min="1" max="120" step="1" value="10">
+            </div>
+            <div class="field">
+              <label for="motionHoldPercent">Motion continue percent</label>
+              <p class="field-hint">While that continue window is open, motion above this softer percent resets the continue timer. It does not start a new clip. Default 0.5.</p>
+              <input id="motionHoldPercent" name="motionHoldPercent" type="number" min="0.1" max="100" step="0.1" value="0.5">
+            </div>
+            <div class="field">
+              <button type="button" id="applyLiveRecord">Apply recording</button>
+            </div>
+          </fieldset>
+        </div>
+
+        <div id="panel-human" class="settings-panel" role="tabpanel" aria-labelledby="tab-human" data-tab="human" hidden>
+          <fieldset class="group">
+            <legend>Human detect</legend>
+            <div class="field">
+              <label for="humanDetectEnabled">Detection</label>
+              <p class="field-hint">When motion is above the minimum percent, run a low-res person check on the live picture. If a person is found, keep the clip immediately — no minimum-seconds wait.</p>
+              <select id="humanDetectEnabled" name="humanDetectEnabled">
+                <option value="on" selected>On (default)</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="humanDetectMinScore">Score</label>
+              <p class="field-hint">Minimum person confidence from 0.1 to 0.95. Default 0.45. Lower catches more; higher is stricter.</p>
+              <input id="humanDetectMinScore" name="humanDetectMinScore" type="number" min="0.1" max="0.95" step="0.05" value="0.45">
+            </div>
+          </fieldset>
+          <fieldset class="group">
+            <legend>Human sound</legend>
+            <div class="field">
+              <label for="humanSoundEnabled">Notice sound</label>
+              <p class="field-hint">Soft ~1s chime when a person is found on Live or when you open a human-tagged clip. Uses the bundled MP3, or your own file below.</p>
+              <select id="humanSoundEnabled" name="humanSoundEnabled">
+                <option value="on" selected>On (default)</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="humanSoundFile">MP3 file</label>
+              <p class="field-hint" id="humanSoundHint">Bundled chime is active. Upload an MP3 to replace it on this PC, or play it to review.</p>
+              <div class="sound-actions">
+                <button type="button" id="playHumanSound" class="secondary">Play sound</button>
+                <label class="file-pick">
+                  Upload MP3
+                  <input id="humanSoundFile" type="file" accept="audio/mpeg,audio/mp3,.mp3" hidden>
+                </label>
+                <button type="button" id="resetHumanSound" class="secondary" hidden>Use bundled</button>
+              </div>
+            </div>
+            <div class="field">
+              <button type="button" id="applyHumanSettings">Apply human settings</button>
+            </div>
+          </fieldset>
+        </div>
+
         <p id="status" class="status" role="status"></p>
       </form>
       <p id="note" class="note" hidden></p>
@@ -673,7 +745,16 @@
     const motionHoldPercentField = document.querySelector("#motionHoldPercent");
     const humanDetectEnabledField = document.querySelector("#humanDetectEnabled");
     const humanDetectMinScoreField = document.querySelector("#humanDetectMinScore");
+    const humanSoundEnabledField = document.querySelector("#humanSoundEnabled");
+    const humanSoundHint = document.querySelector("#humanSoundHint");
+    const humanSoundFile = document.querySelector("#humanSoundFile");
+    const playHumanSoundBtn = document.querySelector("#playHumanSound");
+    const resetHumanSoundBtn = document.querySelector("#resetHumanSound");
     const applyLiveRecord = document.querySelector("#applyLiveRecord");
+    const applyHumanSettings = document.querySelector("#applyHumanSettings");
+    const settingsTabs = [...document.querySelectorAll(".settings-tab")];
+    const settingsPanels = [...document.querySelectorAll(".settings-panel")];
+    const settingsTabKey = "v380-settings-tab";
     let liveRecTimer = 0;
     let liveRecordMode = "motion";
     let motionMinPercent = 2;
@@ -682,9 +763,13 @@
     let motionHoldPercent = 0.5;
     let humanDetectEnabled = true;
     let humanDetectMinScore = 0.45;
+    let humanSoundEnabled = true;
+    let humanSoundCustom = false;
+    let humanSoundVersion = 0;
 
     let humanToneKey = "";
     let audioCtx = null;
+    let humanAudio = null;
 
     function unlockAudio() {
       try {
@@ -695,8 +780,21 @@
       }
     }
 
-    /* Soft two-note chime (~1.4s) — calm notice, not an alarm. */
-    function playHumanChime() {
+    function humanSoundUrl() {
+      return "/api/live/human-sound?v=" + humanSoundVersion;
+    }
+
+    function paintHumanSoundHint() {
+      if (humanSoundHint) {
+        humanSoundHint.textContent = humanSoundCustom
+          ? "Custom MP3 is active on this PC. Play to review, or reset to the bundled chime."
+          : "Bundled chime is active. Upload an MP3 to replace it on this PC, or play it to review.";
+      }
+      if (resetHumanSoundBtn) resetHumanSoundBtn.hidden = !humanSoundCustom;
+    }
+
+    /* Soft synth fallback if the MP3 cannot play. */
+    function playHumanSynth() {
       try {
         unlockAudio();
         if (!audioCtx) return;
@@ -729,6 +827,24 @@
       }
     }
 
+    function playHumanChime(force = false) {
+      if (!force && !humanSoundEnabled) return;
+      unlockAudio();
+      try {
+        if (!humanAudio) humanAudio = new Audio();
+        humanAudio.pause();
+        humanAudio.currentTime = 0;
+        humanAudio.src = humanSoundUrl();
+        humanAudio.volume = 0.7;
+        const play = humanAudio.play();
+        if (play && typeof play.catch === "function") {
+          play.catch(() => playHumanSynth());
+        }
+      } catch {
+        playHumanSynth();
+      }
+    }
+
     function setHumanBadge(show, score) {
       if (!liveHuman) return;
       const on = Boolean(show);
@@ -738,7 +854,7 @@
       const key = shouldTone
         ? (liveView ? "live" : ("clip:" + viewingFile))
         : "";
-      if (shouldTone && key !== humanToneKey) playHumanChime();
+      if (shouldTone && key !== humanToneKey) playHumanChime(false);
       humanToneKey = key;
       liveHuman.hidden = !on;
       if (on) {
@@ -798,6 +914,8 @@
       if (motionHoldPercentField) motionHoldPercentField.value = String(motionHoldPercent);
       if (humanDetectEnabledField) humanDetectEnabledField.value = humanDetectEnabled ? "on" : "off";
       if (humanDetectMinScoreField) humanDetectMinScoreField.value = String(humanDetectMinScore);
+      if (humanSoundEnabledField) humanSoundEnabledField.value = humanSoundEnabled ? "on" : "off";
+      paintHumanSoundHint();
     }
 
     function stopLiveRecPoll() {
@@ -826,6 +944,7 @@
           if (Number(body.liveMotionHoldPercent) > 0) motionHoldPercent = Number(body.liveMotionHoldPercent);
           if (typeof body.liveHumanDetectEnabled === "boolean") humanDetectEnabled = body.liveHumanDetectEnabled;
           if (Number(body.liveHumanDetectMinScore) > 0) humanDetectMinScore = Number(body.liveHumanDetectMinScore);
+          if (typeof body.liveHumanSoundEnabled === "boolean") humanSoundEnabled = body.liveHumanSoundEnabled;
           setLiveRec(
             Boolean(body.liveRecording),
             body.liveFile || "",
@@ -845,73 +964,104 @@
       liveRecTimer = setInterval(tick, 800);
     }
 
-    if (applyLiveRecord) {
-      applyLiveRecord.addEventListener("click", async () => {
-        const next = liveRecordModeField ? liveRecordModeField.value : "motion";
-        const minPercent = Number(motionMinPercentField?.value || motionMinPercent);
-        const minSeconds = Number(motionMinSecondsField?.value || motionMinSeconds);
-        const holdSeconds = Number(motionHoldSecondsField?.value || motionHoldSeconds);
-        const holdPercent = Number(motionHoldPercentField?.value || motionHoldPercent);
-        const humanOn = (humanDetectEnabledField?.value || "on") !== "off";
-        const humanScore = Number(humanDetectMinScoreField?.value || humanDetectMinScore);
-        applyLiveRecord.disabled = true;
-        status.textContent = "Saving live recording mode...";
-        try {
-          const response = await fetch("/api/live/record", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              mode: next,
-              motionSensitivity: 2,
-              motionMinPercent: minPercent,
-              motionMinSeconds: minSeconds,
-              motionHoldSeconds: holdSeconds,
-              motionHoldPercent: holdPercent,
-              humanDetectEnabled: humanOn,
-              humanDetectMinScore: humanScore,
-            }),
-          });
-          const body = await response.json();
-          if (!response.ok) throw new Error(body.error || "Could not save live recording");
-          liveRecordMode = body.mode === "off" || body.mode === "always" || body.mode === "motion" ? body.mode : next;
-          if (Number(body.motionMinPercent) > 0) motionMinPercent = Number(body.motionMinPercent);
-          if (Number(body.motionMinSeconds) > 0) motionMinSeconds = Number(body.motionMinSeconds);
-          if (Number(body.motionHoldSeconds) > 0) motionHoldSeconds = Number(body.motionHoldSeconds);
-          if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
-          if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
-          if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
-          paintLiveRecordSettings();
-          if (liveRecordMode === "off") status.textContent = "Live recording is off. Live shows no badge.";
-          else if (liveRecordMode === "always") status.textContent = "Continuous live recording is on. Live shows a Continuous badge while saving.";
-          else {
-            status.textContent = "Motion keeps a clip only if more than "
-              + motionMinPercent + "% lasts at least " + motionMinSeconds
-              + "s. After that, " + motionHoldPercent + "%+ resets the "
-              + motionHoldSeconds + "s continue window."
-              + (humanDetectEnabled
-                ? " Human detect is on: a person keeps the clip immediately."
-                : "");
-          }
-          if (workspace.classList.contains("live")) {
-            setLiveRec(
-              Boolean(body.liveRecording),
-              body.liveFile || "",
-              body.liveBytes || 0,
-              Boolean(body.liveMotion),
-              Number(body.liveMotionPercent) || 0,
-              Boolean(body.liveMotionQualified),
-              Number(body.liveMotionQualifiedSeconds) || 0,
-              Boolean(body.liveHumanDetected),
-              Number(body.liveHumanScore) || 0,
-            );
-          }
-        } catch (error) {
-          status.textContent = error instanceof Error ? error.message : String(error);
-        } finally {
-          applyLiveRecord.disabled = false;
-        }
-      });
+    function showSettingsTab(name) {
+      const tab = ["camera", "storage", "recording", "human"].includes(name) ? name : "camera";
+      for (const button of settingsTabs) {
+        const on = button.dataset.tab === tab;
+        button.setAttribute("aria-selected", on ? "true" : "false");
+      }
+      for (const panel of settingsPanels) {
+        const on = panel.dataset.tab === tab;
+        panel.classList.toggle("active", on);
+        panel.hidden = !on;
+      }
+      try { localStorage.setItem(settingsTabKey, tab); } catch { /* ignore */ }
     }
+
+    for (const button of settingsTabs) {
+      button.addEventListener("click", () => showSettingsTab(button.dataset.tab || "camera"));
+    }
+    try { showSettingsTab(localStorage.getItem(settingsTabKey) || "camera"); }
+    catch { showSettingsTab("camera"); }
+
+    async function saveLiveSettings(source) {
+      const next = liveRecordModeField ? liveRecordModeField.value : "motion";
+      const minPercent = Number(motionMinPercentField?.value || motionMinPercent);
+      const minSeconds = Number(motionMinSecondsField?.value || motionMinSeconds);
+      const holdSeconds = Number(motionHoldSecondsField?.value || motionHoldSeconds);
+      const holdPercent = Number(motionHoldPercentField?.value || motionHoldPercent);
+      const humanOn = (humanDetectEnabledField?.value || "on") !== "off";
+      const humanScore = Number(humanDetectMinScoreField?.value || humanDetectMinScore);
+      const soundOn = (humanSoundEnabledField?.value || "on") !== "off";
+      if (applyLiveRecord) applyLiveRecord.disabled = true;
+      if (applyHumanSettings) applyHumanSettings.disabled = true;
+      status.textContent = source === "human" ? "Saving human settings..." : "Saving live recording mode...";
+      try {
+        const response = await fetch("/api/live/record", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            mode: next,
+            motionSensitivity: 2,
+            motionMinPercent: minPercent,
+            motionMinSeconds: minSeconds,
+            motionHoldSeconds: holdSeconds,
+            motionHoldPercent: holdPercent,
+            humanDetectEnabled: humanOn,
+            humanDetectMinScore: humanScore,
+            humanSoundEnabled: soundOn,
+          }),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not save live recording");
+        liveRecordMode = body.mode === "off" || body.mode === "always" || body.mode === "motion" ? body.mode : next;
+        if (Number(body.motionMinPercent) > 0) motionMinPercent = Number(body.motionMinPercent);
+        if (Number(body.motionMinSeconds) > 0) motionMinSeconds = Number(body.motionMinSeconds);
+        if (Number(body.motionHoldSeconds) > 0) motionHoldSeconds = Number(body.motionHoldSeconds);
+        if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
+        if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
+        if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
+        if (typeof body.humanSoundEnabled === "boolean") humanSoundEnabled = body.humanSoundEnabled;
+        if (typeof body.humanSoundCustom === "boolean") humanSoundCustom = body.humanSoundCustom;
+        paintLiveRecordSettings();
+        if (source === "human") {
+          status.textContent = (humanDetectEnabled ? "Human detect is on." : "Human detect is off.")
+            + (humanSoundEnabled ? " Sound is on." : " Sound is off.");
+        } else if (liveRecordMode === "off") status.textContent = "Live recording is off. Live shows no badge.";
+        else if (liveRecordMode === "always") status.textContent = "Continuous live recording is on. Live shows a Continuous badge while saving.";
+        else {
+          status.textContent = "Motion keeps a clip only if more than "
+            + motionMinPercent + "% lasts at least " + motionMinSeconds
+            + "s. After that, " + motionHoldPercent + "%+ resets the "
+            + motionHoldSeconds + "s continue window."
+            + (humanDetectEnabled
+              ? " Human detect is on: a person keeps the clip immediately."
+              : "")
+            + (humanSoundEnabled ? " Human sound is on." : " Human sound is off.");
+        }
+        if (workspace.classList.contains("live")) {
+          setLiveRec(
+            Boolean(body.liveRecording),
+            body.liveFile || "",
+            body.liveBytes || 0,
+            Boolean(body.liveMotion),
+            Number(body.liveMotionPercent) || 0,
+            Boolean(body.liveMotionQualified),
+            Number(body.liveMotionQualifiedSeconds) || 0,
+            Boolean(body.liveHumanDetected),
+            Number(body.liveHumanScore) || 0,
+          );
+        }
+      } catch (error) {
+        status.textContent = error instanceof Error ? error.message : String(error);
+      } finally {
+        if (applyLiveRecord) applyLiveRecord.disabled = false;
+        if (applyHumanSettings) applyHumanSettings.disabled = false;
+      }
+    }
+
+    applyLiveRecord?.addEventListener("click", () => { void saveLiveSettings("recording"); });
+    applyHumanSettings?.addEventListener("click", () => { void saveLiveSettings("human"); });
     const liveLayouts = document.querySelector("#live-layouts");
     const liveLayoutMenu = document.querySelector("#live-layout-menu");
     const liveSlots = [...liveSplit.querySelectorAll(".pane")];
@@ -3236,8 +3386,55 @@
       if (Number(body.motionHoldPercent) > 0) motionHoldPercent = Number(body.motionHoldPercent);
       if (typeof body.humanDetectEnabled === "boolean") humanDetectEnabled = body.humanDetectEnabled;
       if (Number(body.humanDetectMinScore) > 0) humanDetectMinScore = Number(body.humanDetectMinScore);
+      if (typeof body.humanSoundEnabled === "boolean") humanSoundEnabled = body.humanSoundEnabled;
+      if (typeof body.humanSoundCustom === "boolean") humanSoundCustom = body.humanSoundCustom;
       paintLiveRecordSettings();
     }).catch(() => undefined);
+
+    playHumanSoundBtn?.addEventListener("click", () => {
+      unlockAudio();
+      playHumanChime(true);
+      if (status) status.textContent = "Playing human detect sound…";
+    });
+    humanSoundFile?.addEventListener("change", async () => {
+      const file = humanSoundFile.files && humanSoundFile.files[0];
+      humanSoundFile.value = "";
+      if (!file) return;
+      if (!/\.mp3$/i.test(file.name) && file.type !== "audio/mpeg") {
+        if (status) status.textContent = "Choose an MP3 file.";
+        return;
+      }
+      try {
+        const response = await fetch("/api/live/human-sound", {
+          method: "POST",
+          headers: { "content-type": file.type || "audio/mpeg" },
+          body: file,
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not save the MP3");
+        humanSoundCustom = true;
+        humanSoundVersion += 1;
+        paintHumanSoundHint();
+        if (status) status.textContent = "Custom human sound saved. Click Play sound to review.";
+        playHumanChime(true);
+      } catch (error) {
+        if (status) status.textContent = error instanceof Error ? error.message : String(error);
+      }
+    });
+    resetHumanSoundBtn?.addEventListener("click", async () => {
+      try {
+        const response = await fetch("/api/live/human-sound", { method: "DELETE" });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not reset the sound");
+        humanSoundCustom = false;
+        humanSoundVersion += 1;
+        paintHumanSoundHint();
+        if (status) status.textContent = "Back to the bundled human chime. Click Play sound to review.";
+        playHumanChime(true);
+      } catch (error) {
+        if (status) status.textContent = error instanceof Error ? error.message : String(error);
+      }
+    });
     loadSaved().then(() => applyRoute()).catch(() => undefined);
     renderFound();
     window.addEventListener("popstate", () => { applyRoute().catch(() => undefined); });

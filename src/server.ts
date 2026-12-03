@@ -102,6 +102,32 @@ async function readJson(req: http.IncomingMessage): Promise<StartBody> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as StartBody;
 }
 
+async function readBody(req: http.IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buf.length;
+    if (size > maxBytes) throw new Error("request is too large");
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+function defaultHumanSoundPath(): string {
+  return path.join(root, "public", "sounds", "human-chime.mp3");
+}
+
+function customHumanSoundPath(): string {
+  return path.join(root, "runtime", "human-chime.mp3");
+}
+
+function resolveHumanSoundPath(): { file: string; custom: boolean } {
+  const custom = customHumanSoundPath();
+  if (fs.existsSync(custom) && fs.statSync(custom).isFile()) return { file: custom, custom: true };
+  return { file: defaultHumanSoundPath(), custom: false };
+}
+
 async function cameraFrom(body: StartBody): Promise<CameraConfig> {
   const deviceId = Number(body.deviceId);
   let host = (body.host ?? "").trim();
@@ -386,6 +412,7 @@ const server = http.createServer(async (req, res) => {
         liveMotionHoldPercent: readLiveSettings().motionHoldPercent,
         liveHumanDetectEnabled: readLiveSettings().humanDetectEnabled,
         liveHumanDetectMinScore: readLiveSettings().humanDetectMinScore,
+        liveHumanSoundEnabled: readLiveSettings().humanSoundEnabled,
         liveHumanDetected: live.humanDetected || liveHumanDetect().found,
         liveHumanScore: Math.max(live.humanScore || 0, liveHumanDetect().score || 0),
         liveHumanReady: liveHumanDetect().ready || lastHumanDetect().ready,
@@ -490,8 +517,39 @@ const server = http.createServer(async (req, res) => {
         motionHoldPercent: settings.motionHoldPercent,
         humanDetectEnabled: settings.humanDetectEnabled,
         humanDetectMinScore: settings.humanDetectMinScore,
+        humanSoundEnabled: settings.humanSoundEnabled,
+        humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
       });
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/sounds/human-chime.mp3" || url.pathname === "/api/live/human-sound")) {
+      const sound = resolveHumanSoundPath();
+      if (!fs.existsSync(sound.file)) throw new Error("Human chime file is missing");
+      const data = fs.readFileSync(sound.file);
+      res.writeHead(200, {
+        "content-type": "audio/mpeg",
+        "content-length": data.length,
+        "cache-control": "no-store",
+        "x-v380-human-sound": sound.custom ? "custom" : "default",
+      });
+      res.end(data);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/live/human-sound") {
+      const body = await readBody(req, 2_000_000);
+      if (body.length < 64) throw new Error("Send an MP3 file");
+      const dest = customHumanSoundPath();
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      const temp = `${dest}.tmp`;
+      fs.writeFileSync(temp, body, { mode: 0o600 });
+      fs.renameSync(temp, dest);
+      send(res, 200, { ok: true, custom: true, bytes: body.length });
+      return;
+    }
+    if (req.method === "DELETE" && url.pathname === "/api/live/human-sound") {
+      fs.rmSync(customHumanSoundPath(), { force: true });
+      send(res, 200, { ok: true, custom: false });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/live/record") {
@@ -505,6 +563,7 @@ const server = http.createServer(async (req, res) => {
         motionHoldPercent?: number;
         humanDetectEnabled?: boolean;
         humanDetectMinScore?: number;
+        humanSoundEnabled?: boolean;
       };
       if (
         body.mode === undefined
@@ -516,6 +575,7 @@ const server = http.createServer(async (req, res) => {
         && body.motionHoldPercent === undefined
         && body.humanDetectEnabled === undefined
         && body.humanDetectMinScore === undefined
+        && body.humanSoundEnabled === undefined
       ) {
         throw new Error("Send mode, enabled, or a motion threshold");
       }
@@ -534,6 +594,8 @@ const server = http.createServer(async (req, res) => {
         motionHoldPercent: saved.motionHoldPercent,
         humanDetectEnabled: saved.humanDetectEnabled,
         humanDetectMinScore: saved.humanDetectMinScore,
+        humanSoundEnabled: saved.humanSoundEnabled,
+        humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
         liveRecording: live.recording,
         liveFile: live.file,

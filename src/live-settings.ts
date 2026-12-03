@@ -14,6 +14,7 @@ export interface LiveSettings {
   motionHoldPercent: number;
   humanDetectEnabled: boolean;
   humanDetectMinScore: number;
+  humanSoundEnabled: boolean;
 }
 
 function settingsFile(): string {
@@ -43,6 +44,7 @@ export function defaultLiveSettings(): LiveSettings {
     motionHoldPercent: 0.5,
     humanDetectEnabled: true,
     humanDetectMinScore: 0.45,
+    humanSoundEnabled: true,
   };
 }
 
@@ -66,6 +68,9 @@ export function readLiveSettings(): LiveSettings {
         0.1,
         0.95,
       ),
+      humanSoundEnabled: typeof saved.humanSoundEnabled === "boolean"
+        ? saved.humanSoundEnabled
+        : defaults.humanSoundEnabled,
     };
   } catch {
     return defaults;
@@ -105,6 +110,9 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     humanDetectMinScore: patch.humanDetectMinScore === undefined
       ? current.humanDetectMinScore
       : clamp(patch.humanDetectMinScore, current.humanDetectMinScore, 0.1, 0.95),
+    humanSoundEnabled: typeof patch.humanSoundEnabled === "boolean"
+      ? patch.humanSoundEnabled
+      : current.humanSoundEnabled,
   };
   const dest = settingsFile();
   fs.mkdirSync(path.dirname(dest), { recursive: true });
