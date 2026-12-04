@@ -1,4 +1,4 @@
-#define AppName "V380 Live"
+#define AppName "V380 CCTV Advance"
 #define AppVersion "1.1.0"
 #define AppPublisher "Torrefranca"
 
@@ -28,4 +28,4 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: ""
 Name: "{autodesktop}\{#AppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-when-ready.vbs"""; WorkingDir: "{app}"
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-when-ready.vbs"""; WorkingDir: "{app}"; StatusMsg: "Starting V380 Live. The browser opens when the page is ready. The first start can take a minute."; Flags: runasoriginaluser
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\open-when-ready.vbs"""; WorkingDir: "{app}"; StatusMsg: "Starting V380 CCTV Advance. The browser opens when the page is ready. The first start can take a minute."; Flags: runasoriginaluser

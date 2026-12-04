@@ -1,4 +1,4 @@
-# Install V380 Live on Windows
+# Install V380 CCTV Advance on Windows
 
 This installs the program that watches a V380 camera on the same network, shows it live, and records motion or continuous clips as MP4 files on this PC.
 
@@ -57,4 +57,4 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 
 The next time, choose the camera under **Saved cameras**. Closing the page leaves the record mode running.
 
-A desktop and Start menu shortcut named **V380 Live** opens the page again.
+A desktop and Start menu shortcut named **V380 CCTV Advance** opens the page again. On desktop Chrome or Edge, **Install** in the header adds the same app when the page is on localhost or HTTPS.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Clip</title>
+  <title>Clip - V380 CCTV Advance</title>
   <style>
     :root { color-scheme: light; }
     body { margin: 0; font: 15px/1.45 "Segoe UI", sans-serif; background: #1c1915; color: #fffdf8; }
@@ -55,7 +55,7 @@
       const response = await fetch("/api/clip?" + params.toString());
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not open the clip");
-      document.title = params.get("file") || "Clip";
+      document.title = (params.get("file") || "Clip") + " - V380 CCTV Advance";
       if (!body.exists) {
         note.textContent = body.message;
         return;

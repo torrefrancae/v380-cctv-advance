@@ -6,7 +6,11 @@
   <meta name="theme-color" content="#f6f4f1" id="theme-color">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>V380</title>
+  <meta name="apple-mobile-web-app-title" content="V380 CCTV Advance">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <title>V380 CCTV Advance</title>
   <style>
     /* iPhone 16e: 390 x 844 CSS px, 1170 x 2532 at 3x. Notch safe area is env(). */
     :root {
@@ -63,15 +67,37 @@
     #shell.live { background: var(--stage); color: #fff; }
     #top { padding: 6px 16px 8px; }
     #shell.live #top { background: var(--stage); }
+    #brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 36px;
+    }
     #heading {
       margin: 0;
-      min-height: 36px;
+      min-width: 0;
+      flex: 1;
       font-size: 20px;
       font-weight: 680;
       letter-spacing: -0.02em;
-      display: flex;
-      align-items: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+    #install {
+      appearance: none;
+      flex: none;
+      border: 0;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      min-height: 36px;
+      padding: 0 14px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    #install[hidden],
+    #shell.full #install { display: none; }
     #pills {
       display: flex;
       gap: 8px;
@@ -177,12 +203,15 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      min-width: 0;
+      max-width: calc(100% - 24px);
     }
     .lens-row {
       display: grid;
       grid-auto-flow: column;
       grid-auto-columns: minmax(68px, 1fr);
       gap: 6px;
+      min-width: 0;
       overflow-x: auto;
       padding: 4px;
       border-radius: 14px;
@@ -532,6 +561,60 @@
       background: #000;
       object-fit: contain;
     }
+    .sheet-body.clip { overflow: hidden; padding: 0; gap: 0; }
+    .clip-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      overflow: hidden;
+    }
+    #clip-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #clip-canvas[hidden] { display: none !important; }
+    #player.clip-source {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      max-height: none;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .clip-foot {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px 16px 12px;
+    }
+    .clip-controls { display: flex; align-items: center; gap: 10px; }
+    .clip-controls button {
+      appearance: none;
+      flex: none;
+      border: 0;
+      background: transparent;
+      color: #fff;
+      min-height: 44px;
+      padding: 0;
+      font-weight: 700;
+    }
+    .clip-motion {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      display: block;
+      touch-action: none;
+      cursor: pointer;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .clip-controls span {
+      flex: none;
+      min-width: 92px;
+      text-align: right;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      color: #d7dde3;
+    }
     .still-stage {
       flex: 1;
       min-height: 0;
@@ -605,7 +688,10 @@
   <div id="loadbar"></div>
   <div id="shell">
     <header id="top">
-      <h1 id="heading">Live</h1>
+      <div id="brand">
+        <h1 id="heading">Live</h1>
+        <button type="button" id="install" hidden>Install</button>
+      </div>
       <div id="pills"></div>
     </header>
     <main id="main"></main>
@@ -646,6 +732,64 @@
     const toastEl = document.querySelector("#toast");
     const theme = document.querySelector("#theme-color");
     const tabs = ["live", "videos", "shots", "faces", "setup"];
+    const installBtn = document.querySelector("#install");
+    let installPrompt = null;
+
+    function installKiosk() {
+      return new URLSearchParams(location.search).get("full") === "1";
+    }
+
+    function installInstalled() {
+      return matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: minimal-ui)").matches;
+    }
+
+    function installChrome() {
+      const ua = navigator.userAgent;
+      if (/CriOS|FxiOS|EdgiOS/.test(ua)) return false;
+      return /Chrome|Chromium|Edg\//.test(ua);
+    }
+
+    function showInstall() {
+      installBtn.hidden = installKiosk() || installInstalled() || !installChrome();
+    }
+
+    window.addEventListener("beforeinstallprompt", (event) => {
+      if (installKiosk() || installInstalled()) return;
+      event.preventDefault();
+      installPrompt = event;
+      showInstall();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      installPrompt = null;
+      installBtn.hidden = true;
+    });
+
+    installBtn.addEventListener("click", async () => {
+      if (!window.isSecureContext) {
+        const next = new URL(location.href);
+        next.protocol = "https:";
+        next.port = "";
+        location.assign(next);
+        return;
+      }
+      if (!installPrompt) {
+        toast("Chrome is not offering install yet. Reload and try again.");
+        return;
+      }
+      const pending = installPrompt;
+      installPrompt = null;
+      pending.prompt();
+      const choice = await pending.userChoice;
+      if (choice.outcome === "accepted") {
+        installBtn.hidden = true;
+        toast("Installed.");
+        return;
+      }
+      showInstall();
+    });
+
+    showInstall();
 
     const state = {
       tab: "live",
@@ -677,6 +821,10 @@
     let liveStop = null;
     let liveBitmap = null;
     let livePaint = 0;
+    let clipPaint = 0;
+    let clipLenses = 1;
+    let clipGraph = [];
+    let clipScrub = false;
     let lensCount = 1;
     let lensPick = 0;
     let liveLayout = "grid";
@@ -859,6 +1007,11 @@
 
     function closeOverlay() {
       playGen += 1;
+      if (clipPaint) cancelAnimationFrame(clipPaint);
+      clipPaint = 0;
+      clipLenses = 1;
+      clipGraph = [];
+      clipScrub = false;
       const player = document.querySelector("#player");
       if (player) {
         player.pause();
@@ -887,6 +1040,7 @@
       const titles = { live: "Live", videos: "Videos", shots: "Screenshots", faces: "Faces", setup: "Setup" };
       const current = camera();
       heading.textContent = state.tab === "live" && current ? current.name || ("Camera " + current.id) : titles[state.tab];
+      document.title = heading.textContent + " - V380 CCTV Advance";
       pills.replaceChildren();
       if (state.tab === "live" && state.cameras.length > 1) {
         for (const item of state.cameras) {
@@ -1015,10 +1169,11 @@
       }
     }
 
-    function paintLens() {
-      const box = document.querySelector("#lens");
+    function paintLens(root, count) {
+      const box = root || document.querySelector("#lens");
+      const total = count || lensCount;
       if (!box) return;
-      if (lensCount < 2) {
+      if (total < 2) {
         box.hidden = true;
         box.replaceChildren();
         return;
@@ -1040,7 +1195,7 @@
       const picks = el("div", "lens-row");
       picks.setAttribute("role", "group");
       picks.setAttribute("aria-label", "Lens");
-      for (let i = 1; i <= lensCount; i += 1) {
+      for (let i = 1; i <= total; i += 1) {
         const button = el("button", "", String(i));
         button.type = "button";
         button.dataset.action = "lens";
@@ -1116,7 +1271,17 @@
       placePanes(split);
     }
 
-    function drawPane(canvas, bitmap, index) {
+    function frameSize(source) {
+      return {
+        width: source.videoWidth || source.width,
+        height: source.videoHeight || source.height,
+      };
+    }
+
+    function drawPane(canvas, source, index, count) {
+      const bands = count || lensCount;
+      const size = frameSize(source);
+      if (!size.width || !size.height) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
       const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
@@ -1125,15 +1290,15 @@
         canvas.width = width;
         canvas.height = height;
       }
-      const sh = Math.floor(bitmap.height / lensCount);
+      const sh = Math.floor(size.height / bands);
       const sy = index * sh;
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, width, height);
-      const scale = Math.min(width / bitmap.width, height / sh);
-      const dw = bitmap.width * scale;
+      const scale = Math.min(width / size.width, height / sh);
+      const dw = size.width * scale;
       const dh = sh * scale;
-      ctx.drawImage(bitmap, 0, sy, bitmap.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      ctx.drawImage(source, 0, sy, size.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
     }
 
     function drawLive() {
@@ -1154,19 +1319,20 @@
         canvas.width = width;
         canvas.height = height;
       }
+      const size = frameSize(bitmap);
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, width, height);
       let sy = 0;
-      let sh = bitmap.height;
+      let sh = size.height;
       if (lensPick > 0 && lensCount > 1) {
-        sh = Math.floor(bitmap.height / lensCount);
+        sh = Math.floor(size.height / lensCount);
         sy = (lensPick - 1) * sh;
       }
-      const scale = Math.min(width / bitmap.width, height / sh);
-      const dw = bitmap.width * scale;
+      const scale = Math.min(width / size.width, height / sh);
+      const dw = size.width * scale;
       const dh = sh * scale;
-      ctx.drawImage(bitmap, 0, sy, bitmap.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      ctx.drawImage(bitmap, 0, sy, size.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
     }
 
     function scheduleLive() {
@@ -1893,22 +2059,77 @@
     function paintClip() {
       const file = state.overlay.file;
       overlay.append(sheetBar(whenOf(file)));
-      const body = el("div", "sheet-body media");
-      const note = el("p", "hint", "Preparing a copy this screen can play.");
-      note.id = "play-note";
-      note.style.color = "#d7dde3";
+      const body = el("div", "sheet-body media clip");
+      const stage = el("div", "clip-stage");
+      const canvas = el("canvas");
+      canvas.id = "clip-canvas";
+      const split = el("div", "split");
+      split.id = "clip-split";
+      split.hidden = true;
+      const lenses = el("div", "lens");
+      lenses.id = "clip-lens";
+      lenses.hidden = true;
       const video = el("video");
       video.id = "player";
-      video.controls = true;
+      video.className = "clip-source";
       video.playsInline = true;
       video.setAttribute("playsinline", "");
       video.setAttribute("webkit-playsinline", "");
-      body.append(note, video);
+      const note = el("p", "stage-note", "Preparing a copy this screen can play.");
+      note.id = "play-note";
+      stage.append(canvas, split, lenses, video, note);
+      body.append(stage);
+      const foot = el("div", "clip-foot");
+      clipGraph = [];
+      clipScrub = false;
+      const controls = el("div", "clip-controls");
+      const play = el("button", "", "Play");
+      play.type = "button";
+      play.id = "clip-play";
+      play.dataset.action = "clip-play";
+      const chart = el("canvas", "clip-motion");
+      chart.id = "clip-motion";
+      chart.tabIndex = 0;
+      chart.setAttribute("role", "slider");
+      chart.setAttribute("aria-label", "Playback position");
+      chart.setAttribute("aria-valuemin", "0");
+      chart.setAttribute("aria-valuenow", "0");
+      const place = (event) => {
+        const rect = chart.getBoundingClientRect();
+        if (!rect.width) return;
+        const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+        const current = document.querySelector("#player");
+        if (current && Number.isFinite(current.duration)) current.currentTime = fraction * current.duration;
+        drawClipMotion();
+      };
+      chart.addEventListener("pointerdown", (event) => {
+        clipScrub = true;
+        chart.setPointerCapture(event.pointerId);
+        place(event);
+      });
+      chart.addEventListener("pointermove", (event) => {
+        if (!clipScrub) return;
+        place(event);
+      });
+      chart.addEventListener("pointerup", () => { clipScrub = false; });
+      chart.addEventListener("pointercancel", () => { clipScrub = false; });
+      chart.addEventListener("keydown", (event) => {
+        const current = document.querySelector("#player");
+        if (!current || !Number.isFinite(current.duration)) return;
+        const step = event.key === "ArrowRight" ? 2 : event.key === "ArrowLeft" ? -2 : 0;
+        if (!step) return;
+        event.preventDefault();
+        current.currentTime = Math.min(current.duration, Math.max(0, current.currentTime + step));
+      });
+      const clock = el("span", "", "0:00 / 0:00");
+      clock.id = "clip-time";
+      controls.append(play, chart, clock);
+      foot.append(controls);
       const motion = el("p", "hint");
       motion.id = "motion-note";
       motion.hidden = true;
       motion.style.color = "#d7dde3";
-      body.append(motion);
+      foot.append(motion);
       const nav = el("div", "pair");
       const older = el("button", "secondary", "Older");
       older.type = "button";
@@ -1921,7 +2142,7 @@
       older.disabled = index < 0 || index >= files.length - 1;
       newer.disabled = index <= 0;
       nav.append(older, newer);
-      body.append(nav);
+      foot.append(nav);
       const actions = el("div", "actions");
       const download = el("a", "secondary", "Download");
       download.href = "/api/download?" + new URLSearchParams({ file, outDir: state.outDir });
@@ -1935,10 +2156,179 @@
       remove.type = "button";
       remove.dataset.action = "delete-view";
       actions.append(download, remove);
-      body.append(actions);
+      foot.append(actions);
+      body.append(foot);
       overlay.append(body);
+      video.addEventListener("loadedmetadata", () => {
+        if (state.overlay?.type !== "clip") return;
+        clipLenses = lensBands(video.videoWidth, video.videoHeight);
+        if (lensPick > clipLenses) lensPick = 0;
+        paintClipChrome();
+        syncClipClock();
+        scheduleClip();
+      });
+      video.addEventListener("play", () => {
+        markClipPlay();
+        scheduleClip();
+      });
+      video.addEventListener("pause", () => {
+        markClipPlay();
+        scheduleClip();
+      });
+      video.addEventListener("timeupdate", syncClipClock);
+      video.addEventListener("seeked", scheduleClip);
       void prepareClip(file);
       void showMotion(file);
+    }
+
+    function paintClipChrome() {
+      paintLens(document.querySelector("#clip-lens"), clipLenses);
+      paintClipSplit();
+    }
+
+    function paintClipSplit() {
+      const split = document.querySelector("#clip-split");
+      const single = document.querySelector("#clip-canvas");
+      if (!split || !single) return;
+      const multi = clipLenses > 1 && lensPick === 0;
+      split.hidden = !multi;
+      single.hidden = multi;
+      if (!multi) return;
+      split.className = "split layout-" + liveLayout + " count-" + clipLenses;
+      if (split.childElementCount !== clipLenses) {
+        split.replaceChildren();
+        for (let i = 0; i < clipLenses; i += 1) {
+          const pane = el("button", "pane");
+          pane.type = "button";
+          pane.dataset.action = "focus-pane";
+          pane.dataset.index = String(i);
+          pane.setAttribute("aria-label", "Lens " + (i + 1));
+          pane.append(el("canvas"));
+          pane.append(el("span", "pane-num", String(i + 1)));
+          split.append(pane);
+        }
+      }
+      placePanes(split);
+    }
+
+    function scheduleClip() {
+      if (clipPaint) return;
+      clipPaint = requestAnimationFrame(drawClip);
+    }
+
+    function drawClip() {
+      clipPaint = 0;
+      const video = document.querySelector("#player");
+      if (!video || !video.videoWidth || state.overlay?.type !== "clip") return;
+      const split = document.querySelector("#clip-split");
+      if (split && !split.hidden) {
+        split.querySelectorAll("canvas").forEach((pane, index) => drawPane(pane, video, index, clipLenses));
+      } else {
+        const canvas = document.querySelector("#clip-canvas");
+        if (!canvas || canvas.hidden) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        const size = frameSize(video);
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, width, height);
+        let sy = 0;
+        let sh = size.height;
+        if (lensPick > 0 && clipLenses > 1) {
+          sh = Math.floor(size.height / clipLenses);
+          sy = (lensPick - 1) * sh;
+        }
+        const scale = Math.min(width / size.width, height / sh);
+        const dw = size.width * scale;
+        const dh = sh * scale;
+        ctx.drawImage(video, 0, sy, size.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      }
+      if (!video.paused && !video.ended) scheduleClip();
+    }
+
+    function markClipPlay() {
+      const video = document.querySelector("#player");
+      const button = document.querySelector("#clip-play");
+      if (button && video) button.textContent = video.paused ? "Play" : "Pause";
+    }
+
+    function clipClock(seconds) {
+      if (!Number.isFinite(seconds)) return "0:00";
+      const whole = Math.max(0, Math.floor(seconds));
+      return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+    }
+
+    function syncClipClock() {
+      const video = document.querySelector("#player");
+      const label = document.querySelector("#clip-time");
+      const chart = document.querySelector("#clip-motion");
+      if (!video) return;
+      if (label) label.textContent = clipClock(video.currentTime) + " / " + clipClock(video.duration);
+      if (chart) {
+        const now = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
+        const end = Number.isFinite(video.duration) ? Math.floor(video.duration) : 0;
+        chart.setAttribute("aria-valuemax", String(end));
+        chart.setAttribute("aria-valuenow", String(now));
+      }
+      drawClipMotion();
+    }
+
+    function drawClipMotion() {
+      const canvas = document.querySelector("#clip-motion");
+      if (!canvas) return;
+      const video = document.querySelector("#player");
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const height = Math.max(1, Math.round((canvas.clientHeight || 44) * dpr));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, width, height);
+      const durationMs = video && Number.isFinite(video.duration) ? video.duration * 1000 : 0;
+      const span = durationMs > 0 ? durationMs : Math.max(1, Number(clipGraph[clipGraph.length - 1]?.t) || 1);
+      const max = Math.max(1, ...clipGraph.map((point) => Number(point.p) || 0));
+      const pad = 6 * dpr;
+      const yOf = (point) => height - ((Number(point.p) || 0) / max) * (height - pad * 2) - pad;
+      const xOf = (point) => (Number(point.t) || 0) / span * width;
+      if (clipGraph.length >= 2) {
+        ctx.beginPath();
+        clipGraph.forEach((point, index) => {
+          const x = xOf(point);
+          const y = yOf(point);
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.lineTo(xOf(clipGraph[clipGraph.length - 1]), height);
+        ctx.lineTo(xOf(clipGraph[0]), height);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(125, 206, 160, 0.22)";
+        ctx.fill();
+        ctx.beginPath();
+        clipGraph.forEach((point, index) => {
+          const x = xOf(point);
+          const y = yOf(point);
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = "#7dcea0";
+        ctx.lineWidth = 2 * dpr;
+        ctx.lineJoin = "round";
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
+        ctx.fillRect(pad, height / 2 - dpr, Math.max(0, width - pad * 2), 2 * dpr);
+      }
+      const fraction = durationMs > 0 ? Math.min(1, Math.max(0, (video.currentTime * 1000) / span)) : 0;
+      const playhead = fraction * width;
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(Math.max(0, playhead - dpr), pad / 2, 2 * dpr, height - pad);
     }
 
     async function showMotion(file) {
@@ -1956,24 +2346,8 @@
         const seconds = Number(entry.qualifiedSeconds) || 0;
         const percent = Number(entry.motionMinPercent) || 0;
         note.textContent = "Motion " + seconds + "s above " + percent + "%." + (entry.humanDetected || clip.humanDetected ? " A person was seen." : "");
-        const points = Array.isArray(entry.graph) ? entry.graph : [];
-        if (points.length < 2) return;
-        const canvas = el("canvas", "spark");
-        canvas.width = 700;
-        canvas.height = 72;
-        note.before(canvas);
-        const ctx = canvas.getContext("2d");
-        const max = Math.max(1, ...points.map((point) => Number(point.p) || 0));
-        ctx.strokeStyle = "#7dcea0";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        points.forEach((point, index) => {
-          const x = (index / (points.length - 1)) * canvas.width;
-          const y = canvas.height - ((Number(point.p) || 0) / max) * (canvas.height - 8) - 4;
-          if (index === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+        clipGraph = Array.isArray(entry.graph) ? entry.graph : [];
+        drawClipMotion();
       } catch {
         /* The clip still plays without the motion line. */
       }
@@ -2481,6 +2855,13 @@
         moveStill(action === "still-older" ? 1 : -1);
         return;
       }
+      if (action === "clip-play") {
+        const video = document.querySelector("#player");
+        if (!video) return;
+        if (video.paused) video.play().catch(() => undefined);
+        else video.pause();
+        return;
+      }
       if (action === "layout") {
         const name = target.dataset.layout;
         if (name !== "grid" && name !== "vertical" && name !== "horizontal" && name !== "focus" && name !== "pair") return;
@@ -2490,6 +2871,10 @@
         paintLens();
         paintSplit();
         scheduleLive();
+        if (state.overlay?.type === "clip") {
+          paintClipChrome();
+          scheduleClip();
+        }
         rememberRoute("replace");
         return;
       }
@@ -2497,7 +2882,10 @@
         if (liveLayout !== "focus") return;
         liveFocus = Number(target.dataset.index) || 0;
         paintSplit();
+        const clipSplit = document.querySelector("#clip-split");
+        if (clipSplit) placePanes(clipSplit);
         scheduleLive();
+        scheduleClip();
         return;
       }
       if (action === "lens") {
@@ -2505,6 +2893,10 @@
         paintLens();
         paintSplit();
         scheduleLive();
+        if (state.overlay?.type === "clip") {
+          paintClipChrome();
+          scheduleClip();
+        }
         return;
       }
       if (action === "delete-view") {
@@ -2585,7 +2977,11 @@
     window.addEventListener("resize", () => {
       const split = document.querySelector("#split");
       if (split && !split.hidden) placePanes(split);
+      const clipSplit = document.querySelector("#clip-split");
+      if (clipSplit && !clipSplit.hidden) placePanes(clipSplit);
       scheduleLive();
+      scheduleClip();
+      drawClipMotion();
     });
 
     async function boot() {

@@ -22,13 +22,15 @@ What a reader can verify in the source:
 
 ## Highlights
 
-- **Live layouts.** Grid is the default: one column on a phone, two across with the third centered on a wide screen. Vertical, Horizontal, Focus, and Pair are one tap away. 1 / 2 / 3 opens a single lens.
+- **Live layouts.** Grid is the default: one column on a phone, two across with the third centered on a wide screen. Vertical, Horizontal, Focus, and Pair are one tap away. 1 / 2 / 3 opens a single lens. A saved clip opens in those same layouts.
+- **Scrub the motion.** Play and the clock sit on either side of the motion chart. Drag the chart and the clip follows. A clip with no graph still has the track.
 - **Motion readout while it is happening.** The badge shows percent, qualified seconds, and file size. Gray until the minimum time is met or a person is seen, then red. A person adds a score.
 - **Videos.** Day and hour groups, Motion / Streamed / Person marks, download and delete. Wide screens add Small, Medium, Large and Newest / Oldest.
 - **Screenshots.** A person hit saves a still, then rescans during the burst (default every 10 seconds) and stacks the frames under one thumbnail. Open it for the filmstrip.
 - **Faces.** BlazeFace crops those stills into collections. Scan on demand, or let the scheduler walk the last few hours.
 - **Notice you can hear.** A short MP3 chime on a live person hit and when a person still opens. Upload your own, or turn it off.
-- **Windows installer.** GitHub Actions builds `V380Live-Setup.exe` on `main`.
+- **Install from the browser.** Desktop Chrome and Edge show an Install button when the page is on localhost or HTTPS. The installed app is V380 CCTV Advance.
+- **Windows installer.** GitHub Actions builds `V380Live-Setup.exe` on `main`. The shortcut is named V380 CCTV Advance.
 
 ![Videos for one day, with Motion, Person, and Streamed marks](docs/videos.jpg)
 
@@ -41,7 +43,7 @@ What a reader can verify in the source:
 | Screen | Role |
 | --- | --- |
 | **Live** | Responsive multi-lens layouts, motion qualify badge, person score |
-| **Videos** | Day and hour groups, size and sort on a wide screen, download and delete |
+| **Videos** | Day and hour groups, size and sort on a wide screen, the same layouts inside a clip, motion chart as the scrubber |
 | **Screenshots** | Person stills, multi-frame filmstrip, older / newer inside the hour |
 | **Faces** | BlazeFace crops grouped from screenshots, same day and hour browser |
 | **Setup** | Cameras, recording, person check, notice sound, face scan, keep window |
@@ -147,7 +149,7 @@ flowchart LR
 | Layer | Choice |
 | --- | --- |
 | Runtime | Node.js 20 (ESM), TypeScript |
-| HTTP | Node `http` (no Express) |
+| HTTP | Node `http` (no Express). HTTPS on 443 when `runtime/tls` holds a certificate and key. Port 80 then redirects there. `localhost` stays on 8787 |
 | UI | One responsive page for phone and desktop |
 | Notice sound | Bundled MP3, optional upload |
 | Media | ffmpeg (HEVC, MJPEG, gray motion frames) |
@@ -199,6 +201,7 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 | `src/media.ts` | Saved clips, download, playback |
 | `src/keep.ts` | Local keep limit |
 | `public/index.html` | The app UI |
+| `public/manifest.webmanifest` | Installable app name, icons, and start page |
 | `public/sounds/human-chime.mp3` | Default person notice |
 | `INSTALL.md` | Windows install steps |
 | `installer/` | Inno Setup and launchers |
@@ -211,3 +214,4 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 - Live rules stay in `runtime/live.json` on that PC.
 - Optional custom chime stays in `runtime/human-chime.mp3` on that PC.
 - Face scan progress stays in `runtime/face-scan.json` on that PC.
+- Optional TLS files stay in `runtime/tls/` on that PC. The key is not committed.

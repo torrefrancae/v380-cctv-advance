@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import tls from "node:tls";
 import { spawn } from "node:child_process";
 import { appRoot } from "./app-root.js";
 import { ensureFfmpeg, ffmpegStatus } from "./ffmpeg-setup.js";
@@ -27,6 +29,12 @@ import { forgetCamera, rememberCamera, savedCamera, savedCameras, savedIds } fro
 import { deviceFromV380, readV380Devices } from "./v380-store.js";
 
 const root = appRoot();
+
+const appFiles: Record<string, { file: string; type: string }> = {
+  "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8" },
+  "/icon-192.png": { file: "icon-192.png", type: "image/png" },
+  "/icon-512.png": { file: "icon-512.png", type: "image/png" },
+};
 
 interface StartBody {
   host?: string;
@@ -265,18 +273,45 @@ function resumeDuty() {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+function requestIsSecure(req: http.IncomingMessage) {
+  return req.socket instanceof tls.TLSSocket && req.socket.encrypted;
+}
+
+function httpsPageRedirect(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+  if (requestIsSecure(req) || (req.method !== "GET" && req.method !== "HEAD")) return false;
+  if (url.searchParams.get("full") === "1") return false;
+  if (url.pathname !== "/" && url.pathname !== "/watch" && url.pathname !== "/mobile" && url.pathname !== "/mobile/") return false;
+  const hostname = (req.headers.host || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  if (!hostname || hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") return false;
+  res.writeHead(302, {
+    location: `https://${hostname}${url.pathname}${url.search}`,
+    "cache-control": "no-store",
+  });
+  res.end();
+  return true;
+}
+
+const handleRequest: http.RequestListener = async (req, res) => {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   try {
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/watch")) {
+    if (httpsPageRedirect(req, res, url)) return;
+    if ((req.method === "GET" || req.method === "HEAD") && (url.pathname === "/" || url.pathname === "/watch")) {
       const file = url.pathname === "/watch" ? "watch.html" : "index.html";
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(fs.readFileSync(path.join(root, "public", file)));
+      const body = fs.readFileSync(path.join(root, "public", file));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-length": body.length });
+      res.end(req.method === "HEAD" ? undefined : body);
       return;
     }
-    if (req.method === "GET" && (url.pathname === "/mobile" || url.pathname === "/mobile/")) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(fs.readFileSync(path.join(root, "public", "mobile", "index.html")));
+    if ((req.method === "GET" || req.method === "HEAD") && (url.pathname === "/mobile" || url.pathname === "/mobile/")) {
+      const body = fs.readFileSync(path.join(root, "public", "mobile", "index.html"));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-length": body.length });
+      res.end(req.method === "HEAD" ? undefined : body);
+      return;
+    }
+    const appFile = appFiles[url.pathname];
+    if (req.method === "GET" && appFile) {
+      res.writeHead(200, { "content-type": appFile.type, "cache-control": "no-store" });
+      res.end(fs.readFileSync(path.join(root, "public", appFile.file)));
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/reveal") {
@@ -734,7 +769,58 @@ const server = http.createServer(async (req, res) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!res.headersSent) send(res, 400, { error: message });
   }
-});
+};
+
+const server = http.createServer(handleRequest);
+
+function startHttps() {
+  const certFile = process.env.V380_TLS_CERT || path.join(root, "runtime", "tls", "server.crt");
+  const keyFile = process.env.V380_TLS_KEY || path.join(root, "runtime", "tls", "server.key");
+  if (!fs.existsSync(certFile) || !fs.existsSync(keyFile)) return;
+  const tlsPort = Number(process.env.V380_TLS_PORT || 443);
+  const secureServer = https.createServer({
+    cert: fs.readFileSync(certFile),
+    key: fs.readFileSync(keyFile),
+  }, handleRequest);
+  secureServer.on("error", (error: NodeJS.ErrnoException) => {
+    console.error(error.code === "EACCES" || error.code === "EADDRINUSE"
+      ? `HTTPS cannot bind port ${tlsPort}`
+      : error.message);
+  });
+  secureServer.listen(tlsPort, "0.0.0.0", () => {
+    console.log(`HTTPS is on port ${tlsPort}`);
+  });
+  startPort80Redirect();
+}
+
+function redirectHost(header: string) {
+  if (header.startsWith("[")) {
+    const end = header.indexOf("]");
+    return end > 0 ? header.slice(0, end + 1) : header;
+  }
+  return header.replace(/:\d+$/, "");
+}
+
+function startPort80Redirect() {
+  const httpPort = Number(process.env.V380_HTTP_PORT || 80);
+  const redirect = http.createServer((req, res) => {
+    const host = redirectHost(req.headers.host || "") || "localhost";
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    res.writeHead(301, {
+      location: `https://${host}${url.pathname}${url.search}`,
+      "cache-control": "no-store",
+    });
+    res.end();
+  });
+  redirect.on("error", (error: NodeJS.ErrnoException) => {
+    console.error(error.code === "EACCES" || error.code === "EADDRINUSE"
+      ? `HTTP cannot bind port ${httpPort}`
+      : error.message);
+  });
+  redirect.listen(httpPort, "0.0.0.0", () => {
+    console.log(`HTTP port ${httpPort} redirects to HTTPS`);
+  });
+}
 
 const port = Number(process.env.PORT || 8787);
 server.on("error", (error: NodeJS.ErrnoException) => {
@@ -742,10 +828,11 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   console.error(error.message);
   process.exit(1);
 });
+startHttps();
 server.listen(port, "0.0.0.0", () => {
   const name = os.hostname().trim() || "localhost";
   const address = `http://${name}:${port}`;
-  console.log(`V380 Live is at ${address}`);
+  console.log(`V380 CCTV Advance is at ${address}`);
   ensureDefaultKeep(path.join(root, "recordings"));
   sweepOldVideos();
   prunePreviews();

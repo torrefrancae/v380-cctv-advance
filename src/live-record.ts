@@ -9,7 +9,7 @@ import { LIVE_SEGMENT_SECONDS, readLiveSettings, type LiveRecordMode } from "./l
 const GRAPH_MIN_GAP_MS = 200;
 const GRAPH_MAX_POINTS = 3600;
 
-const COMMENT = "Streamed by V380 Live";
+const COMMENT = "Streamed by V380 CCTV Advance";
 const PREROLL_MAX_BYTES = 2_500_000;
 
 export type ClipOrigin = "live" | "download";
