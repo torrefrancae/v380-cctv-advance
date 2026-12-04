@@ -6,7 +6,7 @@ The setup file is not signed by Microsoft. The browser and Windows warn about th
 
 <!-- Keep this URL. It always downloads the newest installer. Do not replace it with a version number. -->
 
-[Download V380Live-Setup.exe](https://github.com/torrefrancae/v380-live/releases/latest/download/V380Live-Setup.exe)
+[Download V380Live-Setup.exe](https://github.com/torrefrancae/v380-cctv-advance/releases/latest/download/V380Live-Setup.exe)
 
 ## If the browser blocks the download
 

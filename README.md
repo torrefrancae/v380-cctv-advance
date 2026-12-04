@@ -1,4 +1,4 @@
-# V380 Live
+# V380 CCTV Advance
 
 Local-network CCTV for V380 cameras. One process decrypts the camera, fans a live picture out to every open browser, records only when motion earns it, and runs person and face detection on the PC. Nothing is uploaded to a vendor cloud. Camera passwords stay on this machine and never enter the repository.
 
@@ -99,7 +99,7 @@ Each day folder gets `cctv.json`: clip id, motion graph (`t` milliseconds, `p` p
 
 ## Install on Windows
 
-Download **V380Live-Setup.exe** from the [latest release](https://github.com/torrefrancae/v380-live/releases/latest/download/V380Live-Setup.exe). Steps, including the unsigned-installer browser warning, are in [INSTALL.md](INSTALL.md).
+Download **V380Live-Setup.exe** from the [latest release](https://github.com/torrefrancae/v380-cctv-advance/releases/latest/download/V380Live-Setup.exe). Steps, including the unsigned-installer browser warning, are in [INSTALL.md](INSTALL.md).
 
 No admin rights. The installer puts the app in the user profile, adds Start menu and desktop shortcuts, and opens the page with Node.js and ffmpeg bundled.
 
