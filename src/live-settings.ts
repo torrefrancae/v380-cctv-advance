@@ -17,6 +17,12 @@ export interface LiveSettings {
   /** Seconds between person scans while a motion burst is open. */
   humanDetectIntervalSeconds: number;
   humanSoundEnabled: boolean;
+  /** Periodically crop faces from Screenshots stills. */
+  faceScanEnabled: boolean;
+  /** Minutes between face-collection scans. Default 10. */
+  faceScanIntervalMinutes: number;
+  /** Only scan Screenshots (including 10s sub-stills) newer than this many hours. Default 3. */
+  faceScanLookbackHours: number;
 }
 
 function settingsFile(): string {
@@ -48,6 +54,9 @@ export function defaultLiveSettings(): LiveSettings {
     humanDetectMinScore: 0.45,
     humanDetectIntervalSeconds: 10,
     humanSoundEnabled: true,
+    faceScanEnabled: true,
+    faceScanIntervalMinutes: 10,
+    faceScanLookbackHours: 3,
   };
 }
 
@@ -80,6 +89,21 @@ export function readLiveSettings(): LiveSettings {
       humanSoundEnabled: typeof saved.humanSoundEnabled === "boolean"
         ? saved.humanSoundEnabled
         : defaults.humanSoundEnabled,
+      faceScanEnabled: typeof saved.faceScanEnabled === "boolean"
+        ? saved.faceScanEnabled
+        : defaults.faceScanEnabled,
+      faceScanIntervalMinutes: clamp(
+        saved.faceScanIntervalMinutes ?? defaults.faceScanIntervalMinutes,
+        defaults.faceScanIntervalMinutes,
+        1,
+        180,
+      ),
+      faceScanLookbackHours: clamp(
+        saved.faceScanLookbackHours ?? defaults.faceScanLookbackHours,
+        defaults.faceScanLookbackHours,
+        1,
+        168,
+      ),
     };
   } catch {
     return defaults;
@@ -125,6 +149,15 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     humanSoundEnabled: typeof patch.humanSoundEnabled === "boolean"
       ? patch.humanSoundEnabled
       : current.humanSoundEnabled,
+    faceScanEnabled: typeof patch.faceScanEnabled === "boolean"
+      ? patch.faceScanEnabled
+      : current.faceScanEnabled,
+    faceScanIntervalMinutes: patch.faceScanIntervalMinutes === undefined
+      ? current.faceScanIntervalMinutes
+      : clamp(patch.faceScanIntervalMinutes, current.faceScanIntervalMinutes, 1, 180),
+    faceScanLookbackHours: patch.faceScanLookbackHours === undefined
+      ? current.faceScanLookbackHours
+      : clamp(patch.faceScanLookbackHours, current.faceScanLookbackHours, 1, 168),
   };
   const dest = settingsFile();
   fs.mkdirSync(path.dirname(dest), { recursive: true });

@@ -4,6 +4,7 @@ recordings/
 *.partial.mp4
 .env
 .idea/
+.cursor/
 dist/
 build/
 runtime/

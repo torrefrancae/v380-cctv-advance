@@ -1,0 +1,170 @@
+import fs from "node:fs";
+import path from "node:path";
+import { appRoot } from "./app-root.js";
+import { detectFacesInJpeg } from "./face-detect.js";
+import { replaceFacesForSource } from "./face-shots.js";
+import { listHumanShots } from "./human-shots.js";
+import { readLiveSettings } from "./live-settings.js";
+import { resolveOutDir } from "./media.js";
+
+interface ScanState {
+  /** source relative path → source mtime when scanned */
+  scanned: Record<string, number>;
+  lastRunAt: number;
+  lastRunSaved: number;
+  lastError?: string;
+}
+
+let timer: NodeJS.Timeout | null = null;
+let running = false;
+let bootTimer: NodeJS.Timeout | null = null;
+
+function stateFile(): string {
+  return path.join(appRoot(), "runtime", "face-scan.json");
+}
+
+function readState(): ScanState {
+  try {
+    const raw = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as Partial<ScanState>;
+    return {
+      scanned: raw.scanned && typeof raw.scanned === "object" ? raw.scanned : {},
+      lastRunAt: Number(raw.lastRunAt) || 0,
+      lastRunSaved: Number(raw.lastRunSaved) || Number((raw as { lastSaved?: number }).lastSaved) || 0,
+      lastError: typeof raw.lastError === "string" ? raw.lastError : undefined,
+    };
+  } catch {
+    return { scanned: {}, lastRunAt: 0, lastRunSaved: 0 };
+  }
+}
+
+function writeState(state: ScanState) {
+  const dest = stateFile();
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const temp = `${dest}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(state));
+  fs.renameSync(temp, dest);
+}
+
+/** Prefer wall-clock from path (day + HHMMSS); fall back to file mtime. */
+function frameStampMs(file: string, fallback: number): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})\/humans\/(\d{2})(\d{2})(\d{2})/.exec(file.replaceAll("\\", "/"));
+  if (!match) return fallback;
+  const stamp = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6]),
+  ).getTime();
+  return Number.isFinite(stamp) ? stamp : fallback;
+}
+
+function humanFramePaths(outDir: string | undefined, lookbackHours: number): Array<{ file: string; mtimeMs: number; full: string }> {
+  const dir = resolveOutDir(outDir);
+  const cutoff = Date.now() - Math.max(1, lookbackHours) * 3_600_000;
+  const frames: Array<{ file: string; mtimeMs: number; full: string }> = [];
+  for (const shot of listHumanShots(outDir)) {
+    for (const file of shot.frames) {
+      const full = path.join(dir, file);
+      if (!fs.existsSync(full)) continue;
+      const stat = fs.statSync(full);
+      if (stat.size < 64) continue;
+      const at = frameStampMs(file, stat.mtimeMs);
+      if (at < cutoff) continue;
+      frames.push({ file, mtimeMs: stat.mtimeMs, full });
+    }
+  }
+  frames.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return frames;
+}
+
+export function faceScanStatus() {
+  const settings = readLiveSettings();
+  const state = readState();
+  return {
+    enabled: settings.faceScanEnabled,
+    intervalMinutes: settings.faceScanIntervalMinutes,
+    lookbackHours: settings.faceScanLookbackHours,
+    running,
+    lastRunAt: state.lastRunAt || null,
+    lastRunSaved: state.lastRunSaved,
+    lastError: state.lastError || null,
+    scannedCount: Object.keys(state.scanned).length,
+  };
+}
+
+/** Scan pending screenshot frames (incl. 10s sub-stills) in the lookback window. */
+export async function runFaceScan(outDir?: string): Promise<{ scanned: number; saved: number; pending: number }> {
+  if (running) return { scanned: 0, saved: 0, pending: 0 };
+  const settings = readLiveSettings();
+  if (!settings.faceScanEnabled) return { scanned: 0, saved: 0, pending: 0 };
+  running = true;
+  const state = readState();
+  let scanned = 0;
+  let saved = 0;
+  try {
+    const frames = humanFramePaths(outDir, settings.faceScanLookbackHours);
+    const pending = frames.filter((frame) => {
+      const prior = state.scanned[frame.file];
+      return !(prior && Math.abs(prior - frame.mtimeMs) < 1);
+    }).length;
+    for (const frame of frames) {
+      const prior = state.scanned[frame.file];
+      if (prior && Math.abs(prior - frame.mtimeMs) < 1) continue;
+      const buffer = fs.readFileSync(frame.full);
+      const crops = await detectFacesInJpeg(buffer, 0.65);
+      const written = replaceFacesForSource(
+        outDir,
+        frame.file,
+        crops.map((crop) => ({ jpeg: crop.jpeg, score: crop.score })),
+      );
+      state.scanned[frame.file] = frame.mtimeMs;
+      scanned += 1;
+      saved += written.length;
+      state.lastError = undefined;
+      writeState(state);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    state.lastRunAt = Date.now();
+    state.lastRunSaved = saved;
+    writeState(state);
+    return { scanned, saved, pending };
+  } catch (error) {
+    state.lastError = error instanceof Error ? error.message : String(error);
+    state.lastRunAt = Date.now();
+    state.lastRunSaved = saved;
+    writeState(state);
+    throw error;
+  } finally {
+    running = false;
+  }
+}
+
+function scheduleNext() {
+  if (timer) clearInterval(timer);
+  timer = null;
+  const settings = readLiveSettings();
+  if (!settings.faceScanEnabled) return;
+  const ms = Math.max(1, settings.faceScanIntervalMinutes) * 60_000;
+  timer = setInterval(() => {
+    void runFaceScan().catch(() => undefined);
+  }, ms);
+  timer.unref?.();
+}
+
+/** Start the periodic face scanner (and a short delayed first pass). */
+export function startFaceScanScheduler() {
+  scheduleNext();
+  if (bootTimer) clearTimeout(bootTimer);
+  const settings = readLiveSettings();
+  if (!settings.faceScanEnabled) return;
+  bootTimer = setTimeout(() => {
+    void runFaceScan().catch(() => undefined);
+  }, 20_000);
+  bootTimer.unref?.();
+}
+
+export function refreshFaceScanScheduler() {
+  startFaceScanScheduler();
+}

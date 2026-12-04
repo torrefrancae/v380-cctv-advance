@@ -1,0 +1,2734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f4f1" id="theme-color">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>V380</title>
+  <style>
+    /* iPhone 16e: 390 x 844 CSS px, 1170 x 2532 at 3x. Notch safe area is env(). */
+    :root {
+      color-scheme: light;
+      --ink: #1a1d21;
+      --muted: #5c6570;
+      --line: #e2e6eb;
+      --accent: #b8431f;
+      --accent-ink: #fff;
+      --paper: #f6f4f1;
+      --card: #fff;
+      --tap: 44px;
+      --stage: #000;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      margin: 0;
+      font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    img { max-width: 100%; }
+    #loadbar {
+      position: fixed;
+      top: env(safe-area-inset-top);
+      left: 0;
+      right: 0;
+      height: 3px;
+      z-index: 80;
+      pointer-events: none;
+    }
+    #loadbar.busy {
+      background: linear-gradient(90deg, var(--accent) 0%, #e7b089 50%, var(--accent) 100%);
+      background-size: 200% 100%;
+      animation: slide 1s linear infinite;
+    }
+    @keyframes slide { from { background-position: 0 0; } to { background-position: 200% 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      #loadbar.busy { animation: none; background: var(--accent); }
+    }
+    #shell {
+      height: 100dvh;
+      max-height: 100dvh;
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      padding-top: env(safe-area-inset-top);
+      overflow: hidden;
+    }
+    #shell.live { background: var(--stage); color: #fff; }
+    #top { padding: 6px 16px 8px; }
+    #shell.live #top { background: var(--stage); }
+    #heading {
+      margin: 0;
+      min-height: 36px;
+      font-size: 20px;
+      font-weight: 680;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+    }
+    #pills {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 0 2px;
+      scrollbar-width: none;
+    }
+    #pills:empty { display: none; }
+    #pills::-webkit-scrollbar { display: none; }
+    #main {
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+    #tabs { position: relative; z-index: 5; }
+    #shell.live #main { overflow: hidden; background: var(--stage); display: flex; }
+    #shell.full { grid-template-rows: minmax(0, 1fr); }
+    #shell.full #top, #shell.full #tabs { display: none; }
+    #tabs {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      background: #fff;
+      border-top: 1px solid var(--line);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    #tabs button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      min-height: 50px;
+      padding: 6px 0 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 650;
+    }
+    #tabs button[aria-current="page"] { color: var(--accent); }
+    #tabs svg { width: 24px; height: 24px; display: block; }
+    .stage { position: relative; flex: 1; min-height: 0; }
+    #live-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .stage-note {
+      position: absolute;
+      inset: 0;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 24px;
+      text-align: center;
+      color: #fff;
+    }
+    .stage-note[hidden], .lens[hidden], #overlay[hidden], #modal[hidden] { display: none !important; }
+    .badges {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 2;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.62);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .pill.wait { background: rgba(90, 96, 104, 0.92); }
+    .pill.keep { background: rgba(160, 28, 28, 0.92); }
+    .pill.stream { background: rgba(32, 110, 150, 0.92); }
+    .pill .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #e23b2f;
+      box-shadow: 0 0 0 0 rgba(226, 59, 47, 0.7);
+      animation: pulse 1.4s ease-out infinite;
+    }
+    .pill.wait .dot { animation: none; background: #d5dbe2; box-shadow: none; }
+    @keyframes pulse {
+      70% { box-shadow: 0 0 0 6px rgba(226, 59, 47, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(226, 59, 47, 0); }
+    }
+    .lens {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .lens-row {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(68px, 1fr);
+      gap: 6px;
+      overflow-x: auto;
+      padding: 4px;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.55);
+    }
+    .lens button, .seg button, .choice, .tile, .row, .text-btn, .primary, .secondary, .danger {
+      appearance: none;
+    }
+    .lens button {
+      min-height: var(--tap);
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #fff;
+      font-weight: 650;
+    }
+    .lens button[aria-pressed="true"] { background: #fff; color: #111; }
+    .split { position: absolute; inset: 0; display: none; gap: 6px; padding: 8px 8px 132px; }
+    .split:not([hidden]) { display: grid; }
+    #live-canvas[hidden] { display: none !important; }
+    .split .pane {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #111;
+    }
+    .split .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .pane-num {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      z-index: 1;
+      min-width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .split.layout-grid.count-2 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
+    .split.layout-grid.count-3,
+    .split.layout-grid.count-4 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .split.layout-grid.count-3 .pane:nth-child(3) { grid-column: 1 / -1; width: min(52%, 720px); justify-self: center; }
+    .split.layout-vertical { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+    .split.layout-horizontal { grid-template-rows: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+    .split.layout-focus { grid-template-columns: minmax(0, 1fr) minmax(108px, 24%); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .split.layout-pair { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    @media (min-width: 800px) {
+      .lens { flex-direction: row; }
+      .lens-row { flex: 1; }
+      .split { padding: 12px 12px 84px; }
+    }
+    @media (max-width: 700px) {
+      .split.layout-grid,
+      .split.layout-grid.count-2,
+      .split.layout-grid.count-3,
+      .split.layout-grid.count-4 { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(auto-fit, minmax(0, 1fr)); }
+      .split.layout-grid.count-3 .pane:nth-child(3) { grid-column: auto; width: 100%; }
+      .split.layout-focus { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr); }
+      .split.layout-pair { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+    }
+    .page { padding: 4px 16px 32px; display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px;
+    }
+    .card h2 { margin: 0 0 4px; font-size: 15px; }
+    .hint, .empty { margin: 0; color: var(--muted); font-size: 14px; }
+    .days {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      margin: 0 -16px;
+      padding: 4px 16px 8px;
+      background: var(--paper);
+      scrollbar-width: none;
+    }
+    .days::-webkit-scrollbar { display: none; }
+    .days button {
+      appearance: none;
+      flex: none;
+      min-height: var(--tap);
+      padding: 0 14px;
+      border: 0;
+      border-radius: 999px;
+      background: #e8edf2;
+      font-weight: 650;
+      font-size: 15px;
+    }
+    .days button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    .day {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .hour-row {
+      appearance: none;
+      width: 100%;
+      min-height: var(--tap);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      border: 0;
+      border-bottom: 1px solid #efeae1;
+      background: transparent;
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .hour-row span:last-child { color: var(--muted); font-weight: 600; font-size: 14px; }
+    .hour-row[aria-expanded="true"] { color: var(--accent); }
+    .hour-row[aria-expanded="true"] span:last-child { color: var(--accent); }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .lib-tools { display: none; }
+    #shell { --tile: 132px; }
+    #shell[data-tile="small"] { --tile: 88px; }
+    #shell[data-tile="large"] { --tile: 198px; }
+    @media (min-width: 768px) and (min-height: 700px), (min-width: 1100px) {
+      .lib-tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        margin: 0 -16px;
+        padding: 4px 16px 8px;
+        background: var(--paper);
+      }
+      .lib-tools .seg { flex: 1; }
+      .days { top: 56px; }
+      .grid {
+        grid-template-columns: repeat(auto-fill, minmax(var(--tile), var(--tile)));
+        justify-content: start;
+      }
+      .film button { width: 104px; height: 72px; }
+    }
+    .tile {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #1a1d21;
+      color: #fff;
+      text-align: left;
+      -webkit-touch-callout: none;
+    }
+    .tile img, .skel-tile {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      background: #1a1d21;
+    }
+    .tile.face img, .tile.face .skel-tile { aspect-ratio: 1; }
+    .tile .time, .tile .len, .tile .mark {
+      position: absolute;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.62);
+      font-size: 11px;
+      line-height: 1.6;
+    }
+    .tile .time { left: 4px; bottom: 4px; }
+    .tile .len { right: 4px; top: 4px; }
+    .tile .marks {
+      position: absolute;
+      left: 4px;
+      top: 4px;
+      display: flex;
+      gap: 3px;
+      max-width: calc(100% - 48px);
+    }
+    .tile .marks span {
+      padding: 0 4px;
+      border-radius: 4px;
+      background: rgba(30, 130, 55, 0.95);
+      font-size: 10px;
+      line-height: 1.6;
+    }
+    .tile .marks .stream, .tile .marks .person { background: rgba(32, 110, 150, 0.92); }
+    .spark { width: 100%; height: 36px; display: block; }
+    .tile .count {
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      min-width: 18px;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.62);
+      font-size: 11px;
+      line-height: 1.6;
+      text-align: center;
+    }
+    .skel-tile {
+      border-radius: 12px;
+      background: linear-gradient(90deg, #e7e1d8 25%, #f7f1e7 37%, #e7e1d8 63%);
+      background-size: 400% 100%;
+      animation: shimmer 1.2s ease infinite;
+    }
+    @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+    .seg {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 14px;
+      background: #e8edf2;
+    }
+    .seg button {
+      min-height: var(--tap);
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      font-weight: 650;
+    }
+    .seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 1px 3px rgba(26, 29, 33, 0.12); }
+    .row, .choice {
+      width: 100%;
+      min-height: 52px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 4px;
+      border: 0;
+      border-bottom: 1px solid #efeae1;
+      background: transparent;
+      text-align: left;
+    }
+    .row:last-child, .choice:last-child { border-bottom: 0; }
+    .row .meta, .choice .meta { display: block; color: var(--muted); font-size: 13px; font-weight: 450; }
+    .row .grow, .choice .grow { flex: 1; min-width: 0; }
+    .check { min-width: 52px; text-align: right; color: var(--accent); font-size: 13px; font-weight: 700; }
+    .cam-line { display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid #efeae1; }
+    .cam-line .choice { border-bottom: 0; width: auto; flex: 1; min-width: 0; }
+    #pills button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+    .seg button { font-size: 15px; padding: 0 4px; }
+    .switch-row {
+      width: 100%;
+      min-height: 60px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0;
+      border: 0;
+      background: transparent;
+      text-align: left;
+    }
+    .switch-row strong { display: block; font-size: 16px; }
+    .switch-row small { display: block; color: var(--muted); font-size: 13px; }
+    .switch {
+      width: 51px;
+      height: 31px;
+      border-radius: 999px;
+      background: #d0d5db;
+      position: relative;
+      flex: none;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    }
+    .switch-row[aria-pressed="true"] .switch { background: #34c759; }
+    .switch-row[aria-pressed="true"] .switch::after { left: 22px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .primary, .secondary, .danger, .text-btn {
+      min-height: var(--tap);
+      padding: 0 16px;
+      border-radius: 12px;
+      border: 0;
+      font-weight: 650;
+    }
+    .primary { background: var(--accent); color: var(--accent-ink); }
+    .secondary { background: #e8edf2; color: var(--ink); }
+    .danger { background: #a01c1c; color: #fff; }
+    .text-btn { background: transparent; color: var(--accent); padding: 0 8px; }
+    .primary.block, .secondary.block, .danger.block { width: 100%; }
+    .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
+    .field span { font-size: 13px; font-weight: 650; }
+    .field input, .field select {
+      min-height: var(--tap);
+      padding: 0 12px;
+      border: 1px solid #c5ced6;
+      border-radius: 12px;
+      background: #fff;
+      font-size: 16px;
+    }
+    details { margin-top: 8px; }
+    summary { min-height: var(--tap); display: flex; align-items: center; font-weight: 650; }
+    #overlay, #modal {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      background: #0e1114;
+      color: #fff;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    #modal { z-index: 60; background: rgba(14, 17, 20, 0.45); justify-content: flex-end; }
+    .sheet-bar, .ask {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 52px;
+      padding: 4px 8px;
+    }
+    .sheet-bar h2 {
+      flex: 1;
+      margin: 0;
+      font-size: 16px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sheet-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 20px; }
+    .sheet-body.media { display: flex; flex-direction: column; gap: 12px; }
+    #player, .still-img {
+      width: 100%;
+      max-height: calc(100dvh - 240px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      background: #000;
+      object-fit: contain;
+    }
+    .still-stage {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 12px;
+    }
+    .still-stage .still-img {
+      width: 100%;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+    .still-foot {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px 16px 12px;
+      background: #0e1114;
+    }
+    .film {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 0;
+    }
+    .film button {
+      flex: none;
+      width: 72px;
+      height: 52px;
+      padding: 0;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #111;
+    }
+    .film button[aria-pressed="true"] { border-color: #fff; }
+    .film img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ask-card {
+      margin: 0;
+      background: #fff;
+      color: var(--ink);
+      border-radius: 16px 16px 0 0;
+      padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+    }
+    .ask-card p { margin: 0 0 14px; text-align: center; }
+    .ask-card .actions { justify-content: center; }
+    #toast {
+      position: fixed;
+      left: 16px;
+      right: 16px;
+      bottom: calc(64px + env(safe-area-inset-bottom));
+      z-index: 70;
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #1a1d21;
+      color: #fff;
+      font-size: 14px;
+      text-align: center;
+    }
+    #toast[hidden] { display: none; }
+    .editor { background: var(--paper); color: var(--ink); }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div id="loadbar"></div>
+  <div id="shell">
+    <header id="top">
+      <h1 id="heading">Live</h1>
+      <div id="pills"></div>
+    </header>
+    <main id="main"></main>
+    <nav id="tabs" aria-label="Sections">
+      <button type="button" data-action="tab" data-tab="live">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M4 9a8 8 0 0 1 16 0v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        <span>Live</span>
+      </button>
+      <button type="button" data-action="tab" data-tab="videos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 9.5v5l5-2.5z" fill="currentColor"/></svg>
+        <span>Videos</span>
+      </button>
+      <button type="button" data-action="tab" data-tab="shots" aria-label="Screenshots">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="10" r="1.4" fill="currentColor"/><path d="M7 16l3.2-3.2a1 1 0 0 1 1.4 0L17 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Shots</span>
+      </button>
+      <button type="button" data-action="tab" data-tab="faces" aria-label="Faces">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 19c1.2-3 3.4-4.5 7-4.5S17.8 16 19 19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Faces</span>
+      </button>
+      <button type="button" data-action="tab" data-tab="setup">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Setup</span>
+      </button>
+    </nav>
+  </div>
+  <div id="overlay" hidden></div>
+  <div id="modal" hidden></div>
+  <p id="toast" role="status" hidden></p>
+  <script>
+    const shell = document.querySelector("#shell");
+    const heading = document.querySelector("#heading");
+    const pills = document.querySelector("#pills");
+    const main = document.querySelector("#main");
+    const loadbar = document.querySelector("#loadbar");
+    const overlay = document.querySelector("#overlay");
+    const modal = document.querySelector("#modal");
+    const toastEl = document.querySelector("#toast");
+    const theme = document.querySelector("#theme-color");
+    const tabs = ["live", "videos", "shots", "faces", "setup"];
+
+    const state = {
+      tab: "live",
+      people: "stills",
+      cameras: [],
+      found: [],
+      cameraId: null,
+      outDir: "recordings",
+      keep: { amount: 30, unit: "days" },
+      record: null,
+      clips: null,
+      videoDay: "",
+      videoHour: "",
+      shots: null,
+      shotDay: "",
+      shotHour: "",
+      faces: null,
+      faceDay: "",
+      faceHour: "",
+      tileSize: "medium",
+      sort: "newest",
+      overlay: null,
+      status: null,
+    };
+
+    let busyCount = 0;
+    let toastTimer = 0;
+    let liveToken = 0;
+    let liveStop = null;
+    let liveBitmap = null;
+    let livePaint = 0;
+    let lensCount = 1;
+    let lensPick = 0;
+    let liveLayout = "grid";
+    let liveFocus = 0;
+    let lastLiveHuman = false;
+    let pendingFile = "";
+    let clipGen = 0;
+    let shotGen = 0;
+    let faceGen = 0;
+    let playGen = 0;
+    let statusTimer = 0;
+    let painted = "";
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    function busy(on) {
+      busyCount += on ? 1 : -1;
+      if (busyCount < 0) busyCount = 0;
+      loadbar.classList.toggle("busy", busyCount > 0);
+    }
+
+    function toast(message) {
+      if (!message) return;
+      toastEl.textContent = message;
+      toastEl.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+    }
+
+    async function json(url, options) {
+      let response;
+      try {
+        response = await fetch(url, { cache: "no-store", ...options });
+      } catch {
+        throw new Error("Can't reach the server.");
+      }
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "Request failed");
+      return body;
+    }
+
+    async function request(url, options) {
+      busy(true);
+      try {
+        return await json(url, options);
+      } finally {
+        busy(false);
+      }
+    }
+
+    function qs(path, file) {
+      return path + "?" + new URLSearchParams({ file, outDir: state.outDir });
+    }
+
+    function camera() {
+      return state.cameras.find((item) => item.id === state.cameraId) || null;
+    }
+
+    function rememberCamera(id) {
+      state.cameraId = id;
+      try { localStorage.setItem("v380-mobile-camera", String(id)); } catch { /* keep the choice for this visit */ }
+    }
+
+    function dayChipLabel(iso) {
+      const now = new Date();
+      const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+      const parts = iso.split("-").map(Number);
+      const date = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      if (iso === today) return "Today";
+      return days[date.getDay()] + " " + parts[2];
+    }
+
+    function dayTitle(iso) {
+      const parts = iso.split("-").map(Number);
+      if (parts.length < 3 || !parts[0]) return iso;
+      const date = new Date(parts[0], parts[1] - 1, parts[2]);
+      const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      return days[date.getDay()] + " " + parts[2] + " " + months[parts[1] - 1];
+    }
+
+    function stampOf(file) {
+      const parts = String(file).split("/");
+      if (parts[1] === "humans" || parts[1] === "faces") return (parts[2] || "").slice(0, 6);
+      return (parts[1] || "").replace(/\.mp4$/i, "").slice(0, 6);
+    }
+
+    function clockOf(file) {
+      const stamp = stampOf(file);
+      if (!/^\d{6}$/.test(stamp)) return "";
+      return stamp.slice(0, 2) + ":" + stamp.slice(2, 4) + ":" + stamp.slice(4, 6);
+    }
+
+    function whenOf(file) {
+      const day = String(file).slice(0, 10);
+      const clock = clockOf(file);
+      return clock ? dayTitle(day) + " " + clock : dayTitle(day);
+    }
+
+    function duration(seconds) {
+      const s = Math.max(0, Math.round(Number(seconds) || 0));
+      const m = Math.floor(s / 60);
+      return m + ":" + String(s % 60).padStart(2, "0");
+    }
+
+    function lensBands(width, height) {
+      if (width < 320 || height <= width) return 1;
+      const expected = Math.round(width * 9 / 16);
+      let best = 1;
+      let bestScore = Infinity;
+      for (const count of [2, 3, 4]) {
+        const panel = Math.floor(height / count);
+        if (panel < 240) continue;
+        if (Math.abs(height - panel * count) > count * 2) continue;
+        const score = Math.abs(panel - expected);
+        if (score < bestScore) {
+          best = count;
+          bestScore = score;
+        }
+      }
+      return bestScore <= expected * 0.25 ? best : 1;
+    }
+
+    function recordBody(extra) {
+      const saved = state.record || {};
+      return {
+        mode: saved.mode || "motion",
+        motionMinPercent: saved.motionMinPercent ?? 2,
+        motionMinSeconds: saved.motionMinSeconds ?? 4,
+        motionHoldSeconds: saved.motionHoldSeconds ?? 10,
+        motionHoldPercent: saved.motionHoldPercent ?? 0.5,
+        humanDetectEnabled: saved.humanDetectEnabled !== false,
+        humanDetectMinScore: saved.humanDetectMinScore ?? 0.45,
+        humanDetectIntervalSeconds: saved.humanDetectIntervalSeconds ?? 10,
+        humanSoundEnabled: saved.humanSoundEnabled !== false,
+        faceScanEnabled: saved.faceScanEnabled !== false,
+        faceScanIntervalMinutes: saved.faceScanIntervalMinutes ?? 10,
+        faceScanLookbackHours: saved.faceScanLookbackHours ?? 3,
+        ...extra,
+      };
+    }
+
+    function applyRecord(body) {
+      state.record = {
+        ...(state.record || {}),
+        mode: body.mode,
+        motionMinPercent: body.motionMinPercent,
+        motionMinSeconds: body.motionMinSeconds,
+        motionHoldSeconds: body.motionHoldSeconds,
+        motionHoldPercent: body.motionHoldPercent,
+        humanDetectEnabled: body.humanDetectEnabled,
+        humanDetectMinScore: body.humanDetectMinScore,
+        humanDetectIntervalSeconds: body.humanDetectIntervalSeconds,
+        humanSoundEnabled: body.humanSoundEnabled,
+        faceScanEnabled: body.faceScanEnabled,
+        faceScanIntervalMinutes: body.faceScanIntervalMinutes,
+        faceScanLookbackHours: body.faceScanLookbackHours,
+        humanSoundCustom: body.humanSoundCustom,
+      };
+    }
+
+    function setTab(name, push) {
+      if (!tabs.includes(name)) name = "live";
+      if (state.overlay && name !== state.tab) closeOverlay();
+      state.tab = name;
+      rememberRoute(push === false ? "replace" : "push");
+      paintChrome();
+      if (painted !== name) {
+        painted = name;
+        paintMain();
+      }
+      syncLive();
+    }
+
+    function closeOverlay() {
+      playGen += 1;
+      const player = document.querySelector("#player");
+      if (player) {
+        player.pause();
+        player.removeAttribute("src");
+        player.load();
+      }
+      state.overlay = null;
+      overlay.hidden = true;
+      overlay.replaceChildren();
+      paintChrome();
+      syncLive();
+    }
+
+    function dismissOverlay() {
+      if (history.state && history.state.overlay) history.back();
+      else {
+        closeOverlay();
+        rememberRoute("replace");
+      }
+    }
+
+    function paintChrome() {
+      const live = state.tab === "live" && !state.overlay;
+      shell.classList.toggle("live", live);
+      theme.setAttribute("content", live ? "#000000" : "#f6f4f1");
+      const titles = { live: "Live", videos: "Videos", shots: "Screenshots", faces: "Faces", setup: "Setup" };
+      const current = camera();
+      heading.textContent = state.tab === "live" && current ? current.name || ("Camera " + current.id) : titles[state.tab];
+      pills.replaceChildren();
+      if (state.tab === "live" && state.cameras.length > 1) {
+        for (const item of state.cameras) {
+          const button = el("button", "", item.name || ("Camera " + item.id));
+          button.type = "button";
+          button.className = "secondary";
+          button.dataset.action = "select-camera";
+          button.dataset.id = String(item.id);
+          button.setAttribute("aria-pressed", item.id === state.cameraId ? "true" : "false");
+          pills.append(button);
+        }
+      }
+      for (const button of document.querySelectorAll("#tabs button")) {
+        if (button.dataset.tab === state.tab) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
+    }
+
+    function paintMain() {
+      stopStatusPoll();
+      if (state.tab === "live") paintLive();
+      else if (state.tab === "videos" || state.tab === "shots" || state.tab === "faces") paintLibrary(state.tab);
+      else paintSetup();
+    }
+
+    function empty(text, action, label) {
+      const page = el("div", "page");
+      const card = el("section", "card");
+      card.append(el("p", "empty", text));
+      if (action) {
+        const button = el("button", "primary block", label);
+        button.type = "button";
+        button.dataset.action = action;
+        button.style.marginTop = "12px";
+        card.append(button);
+      }
+      page.append(card);
+      return page;
+    }
+
+    function paintLive() {
+      main.replaceChildren();
+      const stage = el("div", "stage");
+      const split = el("div", "split");
+      split.id = "split";
+      split.hidden = true;
+      stage.append(split);
+      const canvas = el("canvas");
+      canvas.id = "live-canvas";
+      stage.append(canvas);
+      const note = el("p", "stage-note");
+      note.id = "live-note";
+      stage.append(note);
+      const badges = el("div", "badges");
+      badges.id = "live-badges";
+      stage.append(badges);
+      const lens = el("div", "lens");
+      lens.id = "lens";
+      lens.hidden = true;
+      stage.append(lens);
+      main.append(stage);
+      paintLiveNote();
+      paintBadges();
+      if (camera()) startStatusPoll();
+    }
+
+    function paintLiveNote() {
+      const note = document.querySelector("#live-note");
+      if (!note) return;
+      note.replaceChildren();
+      if (!state.cameras.length) {
+        note.hidden = false;
+        note.append(el("span", "", "Save a camera to watch it live."));
+        const button = el("button", "primary", "Set up a camera");
+        button.type = "button";
+        button.dataset.action = "tab";
+        button.dataset.tab = "setup";
+        note.append(button);
+        return;
+      }
+      if (!liveBitmap) {
+        note.hidden = false;
+        note.textContent = "Connecting...";
+        return;
+      }
+      note.hidden = true;
+    }
+
+    function paintBadges() {
+      const box = document.querySelector("#live-badges");
+      if (!box) return;
+      box.replaceChildren();
+      const status = state.status;
+      if (!status) return;
+      const mode = status.liveRecordMode === "always" ? "always" : status.liveRecordMode === "motion" ? "motion" : "";
+      const recording = Boolean(status.liveRecording);
+      const motion = Boolean(status.liveMotion);
+      const human = Boolean(status.liveHumanDetected);
+      const show = mode === "always" ? recording : mode === "motion" && (recording || motion || human);
+      if (show) {
+        const qualified = Boolean(status.liveMotionQualified) || human;
+        const pill = el("span", "pill " + (mode === "always" ? "stream" : qualified ? "keep" : "wait"));
+        pill.setAttribute("aria-live", "polite");
+        pill.append(el("span", "dot"));
+        const percent = Math.round((Number(status.liveMotionPercent) || 0) * 10) / 10;
+        const seconds = Math.round((Number(status.liveMotionQualifiedSeconds) || 0) * 10) / 10;
+        const bytes = Number(status.liveBytes) || 0;
+        const size = bytes > 0 ? " · " + (bytes / 1024 / 1024).toFixed(1) + " MB" : "";
+        pill.append(el("span", "", mode === "always"
+          ? "Continuous" + size
+          : "Motion " + percent + "% · " + seconds + "s" + size));
+        pill.title = mode === "motion"
+          ? (human
+            ? "Person detected. This clip is kept without waiting for the motion time."
+            : qualified
+              ? "Motion stayed high long enough. This clip will be kept."
+              : "Gray until motion stays above " + (status.liveMotionMinPercent ?? 2) + "% for " + (status.liveMotionMinSeconds ?? 4) + "s, or a person is seen.")
+          : "Continuous recording is saving.";
+        box.append(pill);
+      }
+      if (human) {
+        const score = Math.round((Number(status.liveHumanScore) || 0) * 100);
+        const person = el("span", "pill keep", score > 0 ? "Person " + score + "%" : "Person");
+        person.title = "Person detected";
+        box.append(person);
+      }
+    }
+
+    function paintLens() {
+      const box = document.querySelector("#lens");
+      if (!box) return;
+      if (lensCount < 2) {
+        box.hidden = true;
+        box.replaceChildren();
+        return;
+      }
+      box.hidden = false;
+      box.replaceChildren();
+      const layouts = el("div", "lens-row");
+      layouts.setAttribute("role", "group");
+      layouts.setAttribute("aria-label", "Layout");
+      for (const [id, label] of [["grid", "Grid"], ["vertical", "Vertical"], ["horizontal", "Horizontal"], ["focus", "Focus"], ["pair", "Pair"]]) {
+        const button = el("button", "", label);
+        button.type = "button";
+        button.dataset.action = "layout";
+        button.dataset.layout = id;
+        button.setAttribute("aria-pressed", lensPick === 0 && liveLayout === id ? "true" : "false");
+        layouts.append(button);
+      }
+      box.append(layouts);
+      const picks = el("div", "lens-row");
+      picks.setAttribute("role", "group");
+      picks.setAttribute("aria-label", "Lens");
+      for (let i = 1; i <= lensCount; i += 1) {
+        const button = el("button", "", String(i));
+        button.type = "button";
+        button.dataset.action = "lens";
+        button.dataset.lens = String(i);
+        button.setAttribute("aria-pressed", lensPick === i ? "true" : "false");
+        button.setAttribute("aria-label", "Show lens " + i);
+        picks.append(button);
+      }
+      box.append(picks);
+    }
+
+    function placePanes(split) {
+      const panes = [...split.children];
+      const narrow = window.matchMedia("(max-width: 700px)").matches;
+      panes.forEach((pane) => {
+        pane.style.gridColumn = "";
+        pane.style.gridRow = "";
+        pane.style.width = "";
+        pane.style.justifySelf = "";
+        pane.classList.remove("focus");
+      });
+      if (liveLayout === "focus" && panes.length) {
+        const focus = Math.min(Math.max(liveFocus, 0), panes.length - 1);
+        panes[focus].classList.add("focus");
+        if (narrow) {
+          panes[focus].style.gridColumn = "1 / -1";
+          panes[focus].style.gridRow = "1";
+          panes.forEach((pane, index) => {
+            if (index === focus) return;
+            pane.style.gridRow = "2";
+          });
+        } else {
+          panes[focus].style.gridColumn = "1";
+          panes[focus].style.gridRow = "1 / span 2";
+          let row = 1;
+          panes.forEach((pane, index) => {
+            if (index === focus) return;
+            pane.style.gridColumn = "2";
+            pane.style.gridRow = String(row);
+            row += 1;
+          });
+        }
+      }
+      if (liveLayout === "pair" && panes[2] && !narrow) {
+        panes[2].style.gridColumn = "1 / -1";
+        panes[2].style.width = "46%";
+        panes[2].style.justifySelf = "center";
+      }
+    }
+
+    function paintSplit() {
+      const split = document.querySelector("#split");
+      const single = document.querySelector("#live-canvas");
+      if (!split || !single) return;
+      const multi = lensCount > 1 && lensPick === 0;
+      split.hidden = !multi;
+      single.hidden = multi;
+      if (!multi) return;
+      split.className = "split layout-" + liveLayout + " count-" + lensCount;
+      if (split.childElementCount !== lensCount) {
+        split.replaceChildren();
+        for (let i = 0; i < lensCount; i += 1) {
+          const pane = el("button", "pane");
+          pane.type = "button";
+          pane.dataset.action = "focus-pane";
+          pane.dataset.index = String(i);
+          pane.setAttribute("aria-label", "Lens " + (i + 1));
+          pane.append(el("canvas"));
+          pane.append(el("span", "pane-num", String(i + 1)));
+          split.append(pane);
+        }
+      }
+      placePanes(split);
+    }
+
+    function drawPane(canvas, bitmap, index) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (width < 2 || height < 2) return;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const sh = Math.floor(bitmap.height / lensCount);
+      const sy = index * sh;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, width, height);
+      const scale = Math.min(width / bitmap.width, height / sh);
+      const dw = bitmap.width * scale;
+      const dh = sh * scale;
+      ctx.drawImage(bitmap, 0, sy, bitmap.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    }
+
+    function drawLive() {
+      livePaint = 0;
+      const canvas = document.querySelector("#live-canvas");
+      const bitmap = liveBitmap;
+      if (!canvas || !bitmap) return;
+      const split = document.querySelector("#split");
+      if (split && !split.hidden) {
+        split.querySelectorAll("canvas").forEach((pane, index) => drawPane(pane, bitmap, index));
+        return;
+      }
+      if (canvas.hidden) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, width, height);
+      let sy = 0;
+      let sh = bitmap.height;
+      if (lensPick > 0 && lensCount > 1) {
+        sh = Math.floor(bitmap.height / lensCount);
+        sy = (lensPick - 1) * sh;
+      }
+      const scale = Math.min(width / bitmap.width, height / sh);
+      const dw = bitmap.width * scale;
+      const dh = sh * scale;
+      ctx.drawImage(bitmap, 0, sy, bitmap.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    }
+
+    function scheduleLive() {
+      if (livePaint) return;
+      livePaint = requestAnimationFrame(drawLive);
+    }
+
+    function findBytes(buf, a, b, from) {
+      for (let i = from; i < buf.length - 1; i += 1) {
+        if (buf[i] === a && buf[i + 1] === b) return i;
+      }
+      return -1;
+    }
+
+    function liveWanted() {
+      return state.tab === "live" && !state.overlay && !document.hidden && Boolean(camera());
+    }
+
+    function stopLive() {
+      liveToken += 1;
+      liveStop?.abort();
+      liveStop = null;
+      if (livePaint) cancelAnimationFrame(livePaint);
+      livePaint = 0;
+      if (liveBitmap) liveBitmap.close();
+      liveBitmap = null;
+      lensCount = 1;
+      lensPick = 0;
+    }
+
+    async function readLive(id, token) {
+      const controller = new AbortController();
+      liveStop = controller;
+      let last = Date.now();
+      const watchdog = setInterval(() => {
+        if (Date.now() - last > 8000) controller.abort();
+      }, 1000);
+      try {
+        const response = await fetch("/api/live?" + new URLSearchParams({
+          id: String(id),
+          outDir: state.outDir,
+          t: String(Date.now()),
+        }), { signal: controller.signal, cache: "no-store" });
+        if (!response.ok || !response.body) throw new Error("no picture");
+        const reader = response.body.getReader();
+        let buf = new Uint8Array(0);
+        while (token === liveToken) {
+          const step = await reader.read();
+          if (step.done) break;
+          last = Date.now();
+          const next = new Uint8Array(buf.length + step.value.length);
+          next.set(buf);
+          next.set(step.value, buf.length);
+          buf = next;
+          if (buf.length > 6000000) buf = buf.subarray(Math.max(0, buf.length - 2000000));
+          for (;;) {
+            const start = findBytes(buf, 0xff, 0xd8, 0);
+            if (start < 0) {
+              buf = new Uint8Array(0);
+              break;
+            }
+            if (start > 0) buf = buf.subarray(start);
+            const end = findBytes(buf, 0xff, 0xd9, 2);
+            if (end < 0) break;
+            const jpeg = buf.slice(0, end + 2);
+            buf = buf.subarray(end + 2);
+            try {
+              const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
+              if (token !== liveToken) {
+                bitmap.close();
+                return;
+              }
+              const previous = liveBitmap;
+              liveBitmap = bitmap;
+              if (previous) previous.close();
+              const bands = lensBands(bitmap.width, bitmap.height);
+              if (bands !== lensCount) {
+                lensCount = bands;
+                if (lensPick > bands) lensPick = 0;
+                paintLens();
+                paintSplit();
+              }
+              paintLiveNote();
+              scheduleLive();
+            } catch {
+              /* Skip a torn frame. */
+            }
+          }
+        }
+      } catch (error) {
+        if (token === liveToken && error?.name !== "AbortError" && liveWanted()) {
+          const note = document.querySelector("#live-note");
+          if (note && !liveBitmap) {
+            note.hidden = false;
+            note.textContent = "The picture stopped. Trying again...";
+          }
+        }
+      } finally {
+        clearInterval(watchdog);
+        if (liveStop === controller) liveStop = null;
+      }
+      if (token !== liveToken || !liveWanted()) return;
+      setTimeout(() => {
+        if (token === liveToken && liveWanted()) readLive(id, token);
+      }, 800);
+    }
+
+    function syncLive() {
+      if (!liveWanted()) {
+        stopLive();
+        return;
+      }
+      const id = state.cameraId;
+      if (!id) return;
+      stopLive();
+      const token = liveToken;
+      paintLiveNote();
+      readLive(id, token);
+      startStatusPoll();
+    }
+
+    function startStatusPoll() {
+      stopStatusPoll();
+      const tick = async () => {
+        if (state.tab !== "live") return;
+        try {
+          state.status = await json("/api/status");
+          paintBadges();
+          const human = Boolean(state.status.liveHumanDetected);
+          if (human && !lastLiveHuman) playChime();
+          lastLiveHuman = human;
+        } catch {
+          /* The next tick retries. */
+        }
+      };
+      void tick();
+      statusTimer = setInterval(tick, 800);
+    }
+
+    function stopStatusPoll() {
+      if (statusTimer) clearInterval(statusTimer);
+      statusTimer = 0;
+    }
+
+    function skeleton(face) {
+      const grid = el("div", "grid");
+      for (let i = 0; i < 4; i += 1) {
+        const tile = el("div", "skel-tile");
+        tile.style.aspectRatio = face ? "1" : "16 / 9";
+        grid.append(tile);
+      }
+      return grid;
+    }
+
+    const libraries = {
+      videos: {
+        day: "videoDay",
+        hour: "videoHour",
+        noun: "video",
+        plural: "videos",
+        empty: "No videos yet. Motion and continuous clips show up here.",
+        face: false,
+        scan: false,
+        items: () => state.clips,
+        load: () => loadClips(),
+        tile: (item) => clipTile(item),
+      },
+      shots: {
+        day: "shotDay",
+        hour: "shotHour",
+        noun: "screenshot",
+        plural: "screenshots",
+        empty: "No screenshots yet. They appear when a person is seen on the live picture.",
+        face: false,
+        scan: false,
+        items: () => state.shots,
+        load: () => loadShots(),
+        tile: (item) => stillTile(item, false),
+      },
+      faces: {
+        day: "faceDay",
+        hour: "faceHour",
+        noun: "face",
+        plural: "faces",
+        empty: "No faces yet. Scan screenshots, or wait for the scheduled scan.",
+        face: true,
+        scan: true,
+        items: () => state.faces,
+        load: () => loadFaces(),
+        tile: (item) => stillTile(item, true),
+      },
+    };
+
+    function scanButton() {
+      const scan = el("button", "secondary block", "Scan screenshots for faces");
+      scan.type = "button";
+      scan.dataset.action = "scan-faces";
+      return scan;
+    }
+
+    function paintLibrary(name) {
+      const lib = libraries[name];
+      const items = lib.items();
+      if (items == null) {
+        const page = el("div", "page");
+        if (lib.scan) page.append(scanButton());
+        page.append(skeleton(lib.face));
+        main.replaceChildren(page);
+        void lib.load();
+        return;
+      }
+      if (!items.length) {
+        const page = el("div", "page");
+        if (lib.scan) page.append(scanButton());
+        const card = el("section", "card");
+        card.append(el("p", "empty", lib.empty));
+        if (name === "videos") {
+          const button = el("button", "primary block", "Go to Live");
+          button.type = "button";
+          button.dataset.action = "tab";
+          button.dataset.tab = "live";
+          button.style.marginTop = "12px";
+          card.append(button);
+        }
+        page.append(card);
+        main.replaceChildren(page);
+        return;
+      }
+      const page = el("div", "page");
+      if (lib.scan) page.append(scanButton());
+      page.append(libraryTools());
+      const groups = new Map();
+      const sorted = items.slice().sort(fileOrder);
+      for (const item of sorted) {
+        const day = String(item.file).slice(0, 10);
+        if (!groups.has(day)) groups.set(day, []);
+        groups.get(day).push(item);
+      }
+      const days = [...groups.keys()];
+      if (!days.includes(state[lib.day])) state[lib.day] = days[0] || "";
+      const strip = el("div", "days");
+      strip.setAttribute("role", "tablist");
+      strip.setAttribute("aria-label", "Days");
+      for (const day of days) {
+        const button = el("button", "", dayChipLabel(day));
+        button.type = "button";
+        button.dataset.action = "lib-day";
+        button.dataset.lib = name;
+        button.dataset.day = day;
+        button.setAttribute("aria-pressed", day === state[lib.day] ? "true" : "false");
+        strip.append(button);
+      }
+      page.append(strip);
+      const chosen = groups.get(state[lib.day]) || [];
+      const word = chosen.length === 1 ? lib.noun : lib.plural;
+      page.append(el("p", "hint", chosen.length + " " + word));
+      const hours = new Map();
+      for (const item of chosen) {
+        const hour = (clockOf(item.file) || clockOf(item.group || "")).slice(0, 2) || "--";
+        if (!hours.has(hour)) hours.set(hour, []);
+        hours.get(hour).push(item);
+      }
+      const hourKeys = [...hours.keys()];
+      if (!hourKeys.includes(state[lib.hour])) state[lib.hour] = hourKeys[0] || "";
+      for (const hour of hourKeys) {
+        const list = hours.get(hour);
+        const open = hour === state[lib.hour];
+        const button = el("button", "hour-row");
+        button.type = "button";
+        button.dataset.action = "lib-hour";
+        button.dataset.lib = name;
+        button.dataset.hour = hour;
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+        button.append(el("span", "", hour + ":00"));
+        button.append(el("span", "", String(list.length)));
+        page.append(button);
+        if (!open) continue;
+        const grid = el("div", "grid");
+        for (const item of list) grid.append(lib.tile(item));
+        page.append(grid);
+      }
+      main.replaceChildren(page);
+      const chip = main.querySelector(".days [aria-pressed='true']");
+      const row = chip && chip.parentElement;
+      if (chip && row) row.scrollLeft = Math.max(0, chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2);
+      rememberRoute("replace");
+    }
+
+    function hourItems(name) {
+      const lib = libraries[name];
+      const items = lib.items() || [];
+      return items.filter((item) => {
+        const day = String(item.file).slice(0, 10) === state[lib.day];
+        const hour = (clockOf(item.file) || clockOf(item.group || "")).slice(0, 2) === state[lib.hour];
+        return day && hour;
+      }).sort(fileOrder);
+    }
+
+    function fileOrder(a, b) {
+      const cmp = String(a.file).localeCompare(String(b.file));
+      return state.sort === "oldest" ? cmp : -cmp;
+    }
+
+    function libraryTools() {
+      const bar = el("div", "lib-tools");
+      const sizes = el("div", "seg");
+      sizes.setAttribute("role", "group");
+      sizes.setAttribute("aria-label", "Thumbnail size");
+      for (const [size, label] of [["small", "Small"], ["medium", "Medium"], ["large", "Large"]]) {
+        const button = el("button", "", label);
+        button.type = "button";
+        button.dataset.action = "tile-size";
+        button.dataset.size = size;
+        button.setAttribute("aria-pressed", state.tileSize === size ? "true" : "false");
+        sizes.append(button);
+      }
+      const sorts = el("div", "seg");
+      sorts.setAttribute("role", "group");
+      sorts.setAttribute("aria-label", "Sort");
+      for (const [sort, label] of [["newest", "Newest"], ["oldest", "Oldest"]]) {
+        const button = el("button", "", label);
+        button.type = "button";
+        button.dataset.action = "tile-sort";
+        button.dataset.sort = sort;
+        button.setAttribute("aria-pressed", state.sort === sort ? "true" : "false");
+        sorts.append(button);
+      }
+      bar.append(sizes, sorts);
+      return bar;
+    }
+
+    function applyTileSize() {
+      document.querySelector("#shell").dataset.tile = state.tileSize;
+    }
+
+    function clipTile(clip) {
+      const button = el("button", "tile");
+      button.type = "button";
+      button.dataset.action = "open-clip";
+      button.dataset.file = clip.file;
+      const img = el("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.src = "/api/thumb?" + new URLSearchParams({ file: clip.file, outDir: state.outDir });
+      button.append(img);
+      const marks = el("span", "marks");
+      if (clip.origin === "live" && clip.trigger !== "motion") marks.append(el("span", "stream", "Streamed"));
+      if (clip.trigger === "motion") marks.append(el("span", "motion", "Motion"));
+      if (clip.humanDetected) marks.append(el("span", "person", "Person"));
+      if (marks.childElementCount) button.append(marks);
+      if (clip.seconds) button.append(el("span", "len", duration(clip.seconds)));
+      const clock = clockOf(clip.file);
+      if (clock) button.append(el("span", "time", clock));
+      return button;
+    }
+
+    async function loadClips() {
+      const gen = ++clipGen;
+      try {
+        const body = await request("/api/clips?" + new URLSearchParams({ outDir: state.outDir }));
+        if (gen !== clipGen) return;
+        state.clips = (body.clips || []).filter((clip) => !clip.removed);
+      } catch (error) {
+        if (gen !== clipGen) return;
+        state.clips = [];
+        toast(error.message);
+      }
+      if (state.tab === "videos" && !state.overlay) paintLibrary("videos");
+      restorePending();
+    }
+
+    function stillTile(item, face) {
+      const button = el("button", face ? "tile face" : "tile");
+      button.type = "button";
+      button.dataset.action = face ? "open-face" : "open-shot";
+      button.dataset.file = item.file;
+      const img = el("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.src = qs(face ? "/api/face" : "/api/human", item.file);
+      button.append(img);
+      const clock = clockOf(item.file) || clockOf(item.group || "");
+      if (clock) button.append(el("span", "time", clock));
+      if ((item.count || item.frames?.length || 0) > 1) {
+        button.append(el("span", "count", String(item.count || item.frames.length)));
+      }
+      return button;
+    }
+
+    async function loadShots() {
+      const gen = ++shotGen;
+      try {
+        const body = await request("/api/humans?" + new URLSearchParams({ outDir: state.outDir }));
+        if (gen !== shotGen) return;
+        state.shots = body.shots || [];
+      } catch (error) {
+        if (gen !== shotGen) return;
+        state.shots = [];
+        toast(error.message);
+      }
+      if (state.tab === "shots" && !state.overlay) paintLibrary("shots");
+      restorePending();
+    }
+
+    async function loadFaces() {
+      const gen = ++faceGen;
+      try {
+        const body = await request("/api/faces?" + new URLSearchParams({ outDir: state.outDir }));
+        if (gen !== faceGen) return;
+        state.faces = body.collections || [];
+      } catch (error) {
+        if (gen !== faceGen) return;
+        state.faces = [];
+        toast(error.message);
+      }
+      if (state.tab === "faces" && !state.overlay) paintLibrary("faces");
+      restorePending();
+    }
+
+    function paintSetup() {
+      const page = el("div", "page");
+      page.append(cameraCard(), recordingCard(), personCard(), storageCard());
+      main.replaceChildren(page);
+    }
+
+    function cameraCard() {
+      const card = el("section", "card");
+      card.append(el("h2", "", "Cameras"));
+      card.append(el("p", "hint", "Tap a camera to use it for Live. The name is what you see on this screen."));
+      if (!state.cameras.length) card.append(el("p", "empty", "No saved cameras yet."));
+      for (const item of state.cameras) {
+        const line = el("div", "cam-line");
+        const row = el("button", "choice");
+        row.type = "button";
+        row.dataset.action = "select-camera";
+        row.dataset.id = String(item.id);
+        const grow = el("span", "grow");
+        grow.append(el("strong", "", item.name || ("Camera " + item.id)));
+        grow.append(el("span", "meta", item.host || ""));
+        row.append(grow);
+        row.append(el("span", "check", item.id === state.cameraId ? "In use" : ""));
+        const edit = el("button", "text-btn", "Edit");
+        edit.type = "button";
+        edit.dataset.action = "edit-camera";
+        edit.dataset.id = String(item.id);
+        line.append(row, edit);
+        card.append(line);
+      }
+      const actions = el("div", "actions");
+      actions.style.marginTop = "8px";
+      const find = el("button", "primary", "Find on network");
+      find.type = "button";
+      find.dataset.action = "find";
+      const scan = el("button", "secondary", "Scan V380");
+      scan.type = "button";
+      scan.dataset.action = "scan";
+      const add = el("button", "secondary", "Add manually");
+      add.type = "button";
+      add.dataset.action = "add-camera";
+      actions.append(find, scan, add);
+      card.append(actions);
+      if (state.found.length) {
+        card.append(el("p", "hint", "Not saved yet"));
+        for (const item of state.found) {
+          const row = el("button", "choice");
+          row.type = "button";
+          row.dataset.action = "edit-found";
+          row.dataset.id = String(item.id);
+          const grow = el("span", "grow");
+          grow.append(el("strong", "", item.name || ("Camera " + item.id)));
+          const where = item.host || item.ip || "";
+          grow.append(el("span", "meta", where + (item.onNetwork === false ? " - not on this network" : "")));
+          row.append(grow);
+          card.append(row);
+        }
+      }
+      return card;
+    }
+
+    function recordingCard() {
+      const card = el("section", "card");
+      const saved = state.record || {};
+      card.append(el("h2", "", "Recording"));
+      card.append(el("p", "hint", "Motion keeps a clip when the picture changes. Continuous saves 5-minute clips. Off leaves the live picture on without saving."));
+      const seg = el("div", "seg");
+      seg.setAttribute("role", "radiogroup");
+      seg.setAttribute("aria-label", "Recording mode");
+      for (const [id, label] of [["motion", "Motion"], ["always", "Continuous"], ["off", "Off"]]) {
+        const button = el("button", "", label);
+        button.type = "button";
+        button.dataset.action = "mode";
+        button.dataset.mode = id;
+        button.setAttribute("aria-pressed", (saved.mode || "motion") === id ? "true" : "false");
+        seg.append(button);
+      }
+      card.append(seg);
+      const details = el("details");
+      details.append(el("summary", "", "Motion timing"));
+      details.append(numberField("motionMinPercent", "Motion minimum percent", saved.motionMinPercent ?? 2, "0.1"));
+      details.append(numberField("motionMinSeconds", "Motion minimum seconds", saved.motionMinSeconds ?? 4, "1"));
+      details.append(numberField("motionHoldSeconds", "Motion continue seconds", saved.motionHoldSeconds ?? 10, "1"));
+      details.append(numberField("motionHoldPercent", "Motion continue percent", saved.motionHoldPercent ?? 0.5, "0.1"));
+      const save = el("button", "primary block", "Save timing");
+      save.type = "button";
+      save.dataset.action = "save-timing";
+      details.append(save);
+      card.append(details);
+      return card;
+    }
+
+    function personCard() {
+      const card = el("section", "card");
+      const saved = state.record || {};
+      card.append(el("h2", "", "People"));
+      card.append(toggle("humanDetectEnabled", "Person check", "Save a still when a person is in the picture.", saved.humanDetectEnabled !== false));
+      card.append(toggle("humanSoundEnabled", "Notice sound", "A short chime when a person is found.", saved.humanSoundEnabled !== false));
+      card.append(toggle("faceScanEnabled", "Face scan", "Crop faces from stills on a schedule.", saved.faceScanEnabled !== false));
+      const sound = el("div", "actions");
+      const play = el("button", "secondary", "Play sound");
+      play.type = "button";
+      play.dataset.action = "play-sound";
+      const upload = el("label", "secondary");
+      upload.style.display = "inline-flex";
+      upload.style.alignItems = "center";
+      upload.style.minHeight = "44px";
+      upload.style.padding = "0 16px";
+      upload.style.borderRadius = "12px";
+      upload.append(document.createTextNode("Upload MP3"));
+      const file = el("input");
+      file.type = "file";
+      file.accept = "audio/mpeg,audio/mp3,.mp3";
+      file.hidden = true;
+      file.addEventListener("change", () => uploadSound(file));
+      upload.append(file);
+      sound.append(play, upload);
+      if (saved.humanSoundCustom) {
+        const reset = el("button", "secondary", "Use bundled");
+        reset.type = "button";
+        reset.dataset.action = "reset-sound";
+        sound.append(reset);
+      }
+      card.append(sound);
+      const details = el("details");
+      details.append(el("summary", "", "Check timing"));
+      details.append(numberField("humanDetectMinScore", "Person score", saved.humanDetectMinScore ?? 0.45, "0.05"));
+      details.append(numberField("humanDetectIntervalSeconds", "Rescan seconds", saved.humanDetectIntervalSeconds ?? 10, "1"));
+      details.append(numberField("faceScanIntervalMinutes", "Face scan minutes", saved.faceScanIntervalMinutes ?? 10, "1"));
+      details.append(numberField("faceScanLookbackHours", "Face lookback hours", saved.faceScanLookbackHours ?? 3, "1"));
+      const save = el("button", "primary block", "Save timing");
+      save.type = "button";
+      save.dataset.action = "save-timing";
+      details.append(save);
+      card.append(details);
+      return card;
+    }
+
+    function storageCard() {
+      const card = el("section", "card");
+      card.append(el("h2", "", "On this computer"));
+      card.append(el("p", "hint", "Old videos are deleted on this computer only. The camera SD card is not changed. An older video is removed only when a new one is saved."));
+      const amount = numberField("keepAmount", "Keep local videos", state.keep.amount ?? "", "1");
+      amount.querySelector("input").placeholder = "Blank keeps every video";
+      card.append(amount);
+      const unit = el("label", "field");
+      unit.append(el("span", "", "Then delete older"));
+      const select = el("select");
+      select.id = "keepUnit";
+      for (const [value, label] of [["minutes", "Minutes"], ["hours", "Hours"], ["days", "Days"], ["weeks", "Weeks"], ["months", "Months"]]) {
+        const option = el("option", "", label);
+        option.value = value;
+        if ((state.keep.unit || "days") === value) option.selected = true;
+        select.append(option);
+      }
+      unit.append(select);
+      card.append(unit);
+      const folder = el("label", "field");
+      folder.append(el("span", "", "Save folder"));
+      const input = el("input");
+      input.id = "outDir";
+      input.value = state.outDir || "recordings";
+      folder.append(input);
+      card.append(folder);
+      const save = el("button", "primary block", "Apply keep");
+      save.type = "button";
+      save.dataset.action = "save-keep";
+      card.append(save);
+      return card;
+    }
+
+    function numberField(id, label, value, step) {
+      const field = el("label", "field");
+      field.append(el("span", "", label));
+      const input = el("input");
+      input.id = id;
+      input.type = "number";
+      input.inputMode = "decimal";
+      input.step = step;
+      input.value = value == null ? "" : String(value);
+      field.append(input);
+      return field;
+    }
+
+    function toggle(key, title, hint, on) {
+      const button = el("button", "switch-row");
+      button.type = "button";
+      button.dataset.action = "toggle";
+      button.dataset.key = key;
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+      const text = el("span", "grow");
+      text.append(el("strong", "", title));
+      text.append(el("small", "", hint));
+      button.append(text);
+      button.append(el("span", "switch"));
+      return button;
+    }
+
+    function openOverlay(next, options) {
+      const restore = Boolean(options && options.restore);
+      state.overlay = next;
+      if (!restore) rememberRoute("push");
+      paintOverlay();
+      syncLive();
+      if (restore) return;
+      if (next.type === "still" && next.kind === "human") playChime();
+      if (next.type === "clip") {
+        const clip = (state.clips || []).find((item) => item.file === next.file);
+        if (clip && clip.humanDetected) playChime();
+      }
+    }
+
+    function playChime() {
+      if (state.record && state.record.humanSoundEnabled === false) return;
+      const audio = new Audio("/api/live/human-sound?v=" + Date.now());
+      audio.volume = 0.7;
+      audio.play().catch(() => undefined);
+    }
+
+    function paintOverlay() {
+      overlay.classList.toggle("editor", state.overlay?.type === "editor");
+      overlay.replaceChildren();
+      if (!state.overlay) {
+        overlay.hidden = true;
+        return;
+      }
+      overlay.hidden = false;
+      if (state.overlay.type === "editor") paintEditor();
+      else if (state.overlay.type === "clip") paintClip();
+      else paintStill();
+      paintChrome();
+      if (state.overlay && (state.overlay.type === "still" || state.overlay.type === "clip")) rememberRoute("replace");
+    }
+
+    function sheetBar(title, saveAction) {
+      const bar = el("div", "sheet-bar");
+      const close = el("button", "text-btn", "Close");
+      close.type = "button";
+      close.dataset.action = "close";
+      close.style.color = state.overlay?.type === "editor" ? "var(--accent)" : "#fff";
+      bar.append(close);
+      bar.append(el("h2", "", title));
+      if (saveAction) {
+        const save = el("button", "text-btn", "Save");
+        save.type = "button";
+        save.dataset.action = saveAction;
+        bar.append(save);
+      } else {
+        bar.append(el("span", "text-btn", ""));
+      }
+      return bar;
+    }
+
+    function paintEditor() {
+      const draft = state.overlay.draft;
+      overlay.append(sheetBar(draft.saved ? "Edit camera" : "Add camera", "save-camera"));
+      const body = el("div", "sheet-body");
+      body.append(textField("Name", "draft-name", draft.name, "Kitchen"));
+      body.append(textField("Camera IP", "draft-host", draft.host, "Camera address"));
+      body.append(textField("Device ID", "draft-id", draft.id ? String(draft.id) : "", "Device ID", "numeric"));
+      body.append(el("p", "hint", "Set the username and password in the V380 app under Settings, Password, Change device password. This is the camera login, not the V380 account."));
+      body.append(textField("Username", "draft-user", draft.username, "Camera username"));
+      const password = textField("Password", "draft-pass", "", draft.saved ? "Leave blank to keep the saved password" : "Camera password");
+      password.querySelector("input").type = "password";
+      body.append(password);
+      const check = el("button", "secondary block", "Check login");
+      check.type = "button";
+      check.dataset.action = "check-login";
+      body.append(check);
+      if (draft.saved) {
+        const remove = el("button", "danger block", "Remove camera");
+        remove.type = "button";
+        remove.dataset.action = "remove-camera";
+        remove.style.marginTop = "8px";
+        body.append(remove);
+      }
+      overlay.append(body);
+    }
+
+    function textField(label, id, value, placeholder, mode) {
+      const field = el("label", "field");
+      field.append(el("span", "", label));
+      const input = el("input");
+      input.id = id;
+      input.value = value || "";
+      input.placeholder = placeholder || "";
+      input.autocomplete = "off";
+      if (mode) input.inputMode = mode;
+      field.append(input);
+      return field;
+    }
+
+    function readDraft() {
+      const draft = state.overlay?.draft;
+      if (!draft) return null;
+      draft.name = document.querySelector("#draft-name")?.value.trim() || "";
+      draft.host = document.querySelector("#draft-host")?.value.trim() || "";
+      draft.id = Number(document.querySelector("#draft-id")?.value);
+      draft.username = document.querySelector("#draft-user")?.value.trim() || "";
+      draft.password = document.querySelector("#draft-pass")?.value || "";
+      return draft;
+    }
+
+    function paintClip() {
+      const file = state.overlay.file;
+      overlay.append(sheetBar(whenOf(file)));
+      const body = el("div", "sheet-body media");
+      const note = el("p", "hint", "Preparing a copy this screen can play.");
+      note.id = "play-note";
+      note.style.color = "#d7dde3";
+      const video = el("video");
+      video.id = "player";
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute("playsinline", "");
+      video.setAttribute("webkit-playsinline", "");
+      body.append(note, video);
+      const motion = el("p", "hint");
+      motion.id = "motion-note";
+      motion.hidden = true;
+      motion.style.color = "#d7dde3";
+      body.append(motion);
+      const nav = el("div", "pair");
+      const older = el("button", "secondary", "Older");
+      older.type = "button";
+      older.dataset.action = "older";
+      const newer = el("button", "secondary", "Newer");
+      newer.type = "button";
+      newer.dataset.action = "newer";
+      const files = state.overlay.files;
+      const index = files.indexOf(file);
+      older.disabled = index < 0 || index >= files.length - 1;
+      newer.disabled = index <= 0;
+      nav.append(older, newer);
+      body.append(nav);
+      const actions = el("div", "actions");
+      const download = el("a", "secondary", "Download");
+      download.href = "/api/download?" + new URLSearchParams({ file, outDir: state.outDir });
+      download.style.display = "inline-flex";
+      download.style.alignItems = "center";
+      download.style.minHeight = "44px";
+      download.style.padding = "0 16px";
+      download.style.borderRadius = "12px";
+      download.style.textDecoration = "none";
+      const remove = el("button", "danger", "Delete");
+      remove.type = "button";
+      remove.dataset.action = "delete-view";
+      actions.append(download, remove);
+      body.append(actions);
+      overlay.append(body);
+      void prepareClip(file);
+      void showMotion(file);
+    }
+
+    async function showMotion(file) {
+      const clip = (state.clips || []).find((item) => item.file === file);
+      if (!clip || clip.trigger !== "motion") return;
+      const note = document.querySelector("#motion-note");
+      if (!note) return;
+      note.hidden = false;
+      note.textContent = clip.humanDetected ? "Person in this motion clip." : "Saved when the picture changed.";
+      try {
+        const body = await json("/api/cctv?" + new URLSearchParams({ day: file.slice(0, 10), outDir: state.outDir }));
+        if (state.overlay?.file !== file) return;
+        const entry = (body.clips || []).find((item) => item.file === file || item.id === file);
+        if (!entry) return;
+        const seconds = Number(entry.qualifiedSeconds) || 0;
+        const percent = Number(entry.motionMinPercent) || 0;
+        note.textContent = "Motion " + seconds + "s above " + percent + "%." + (entry.humanDetected || clip.humanDetected ? " A person was seen." : "");
+        const points = Array.isArray(entry.graph) ? entry.graph : [];
+        if (points.length < 2) return;
+        const canvas = el("canvas", "spark");
+        canvas.width = 700;
+        canvas.height = 72;
+        note.before(canvas);
+        const ctx = canvas.getContext("2d");
+        const max = Math.max(1, ...points.map((point) => Number(point.p) || 0));
+        ctx.strokeStyle = "#7dcea0";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        points.forEach((point, index) => {
+          const x = (index / (points.length - 1)) * canvas.width;
+          const y = canvas.height - ((Number(point.p) || 0) / max) * (canvas.height - 8) - 4;
+          if (index === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      } catch {
+        /* The clip still plays without the motion line. */
+      }
+    }
+
+    async function prepareClip(file) {
+      const gen = ++playGen;
+      busy(true);
+      try {
+        for (let i = 0; i < 40; i += 1) {
+          if (gen !== playGen || state.overlay?.file !== file) return;
+          const body = await json("/api/preview?" + new URLSearchParams({ file, outDir: state.outDir }));
+          if (gen !== playGen || state.overlay?.file !== file) return;
+          if (body.ready && body.url) {
+            const note = document.querySelector("#play-note");
+            const video = document.querySelector("#player");
+            if (note) note.hidden = true;
+            if (video) {
+              video.src = body.url;
+              video.play().catch(() => undefined);
+            }
+            return;
+          }
+          if (body.message) {
+            const note = document.querySelector("#play-note");
+            if (note) note.textContent = body.message;
+            return;
+          }
+        }
+        const note = document.querySelector("#play-note");
+        if (note) note.textContent = "This clip is taking too long to prepare.";
+      } catch (error) {
+        const note = document.querySelector("#play-note");
+        if (note) note.textContent = error.message;
+      } finally {
+        busy(false);
+      }
+    }
+
+    function paintStill() {
+      const view = state.overlay;
+      const file = view.frames[view.index] || view.frames[0];
+      overlay.append(sheetBar(whenOf(file)));
+      const stage = el("div", "still-stage");
+      const img = el("img", "still-img");
+      img.alt = view.kind === "face" ? "Face" : "Person still";
+      img.src = qs(view.kind === "face" ? "/api/face" : "/api/human", file);
+      stage.append(img);
+      overlay.append(stage);
+      const foot = el("div", "still-foot");
+      if (view.frames.length > 1) {
+        const film = el("div", "film");
+        film.setAttribute("aria-label", view.kind === "face" ? "Faces in this group" : "Screenshots in this burst");
+        view.frames.forEach((frame, index) => {
+          const button = el("button");
+          button.type = "button";
+          button.dataset.action = "frame";
+          button.dataset.index = String(index);
+          button.setAttribute("aria-pressed", index === view.index ? "true" : "false");
+          button.setAttribute("aria-label", "Frame " + (index + 1));
+          const thumb = el("img");
+          thumb.alt = "";
+          thumb.src = qs(view.kind === "face" ? "/api/face" : "/api/human", frame);
+          button.append(thumb);
+          film.append(button);
+        });
+        foot.append(film);
+      }
+      const neighbors = view.neighbors || [];
+      if (neighbors.length > 1) {
+        const nav = el("div", "pair");
+        const older = el("button", "secondary", "Older");
+        older.type = "button";
+        older.dataset.action = "still-older";
+        const newer = el("button", "secondary", "Newer");
+        newer.type = "button";
+        newer.dataset.action = "still-newer";
+        const at = neighbors.indexOf(view.file);
+        older.disabled = at < 0 || at >= neighbors.length - 1;
+        newer.disabled = at <= 0;
+        nav.append(older, newer);
+        foot.append(nav);
+      }
+      const actions = el("div", "pair");
+      const download = el("a", "secondary", "Download");
+      download.href = qs(view.kind === "face" ? "/api/face/download" : "/api/human/download", file);
+      download.style.display = "inline-flex";
+      download.style.alignItems = "center";
+      download.style.justifyContent = "center";
+      download.style.minHeight = "44px";
+      download.style.borderRadius = "12px";
+      download.style.textDecoration = "none";
+      const remove = el("button", "danger", "Delete");
+      remove.type = "button";
+      remove.dataset.action = "delete-view";
+      actions.append(download, remove);
+      foot.append(actions);
+      overlay.append(foot);
+      const strip = foot.querySelector(".film");
+      const current = strip && strip.querySelector("[aria-pressed='true']");
+      if (strip && current) strip.scrollLeft = Math.max(0, current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2);
+      let startX = 0;
+      img.addEventListener("touchstart", (event) => {
+        startX = event.changedTouches[0].clientX;
+      }, { passive: true });
+      img.addEventListener("touchend", (event) => {
+        const dx = event.changedTouches[0].clientX - startX;
+        if (Math.abs(dx) < 48) return;
+        moveStill(dx < 0 ? 1 : -1);
+      }, { passive: true });
+    }
+
+    function moveStill(delta) {
+      const view = state.overlay;
+      if (!view || view.type !== "still") return;
+      const frame = view.index + delta;
+      if (view.frames.length > 1 && frame >= 0 && frame < view.frames.length) {
+        view.index = frame;
+        paintOverlay();
+        return;
+      }
+      const neighbors = view.neighbors || [];
+      const at = neighbors.indexOf(view.file);
+      const file = neighbors[at + delta];
+      if (!file) return;
+      const list = view.kind === "face" ? state.faces : state.shots;
+      const item = (list || []).find((entry) => entry.file === file);
+      if (!item) return;
+      view.file = item.file;
+      view.frames = item.frames?.length ? item.frames : [item.file];
+      view.index = 0;
+      paintOverlay();
+      if (view.kind === "human") playChime();
+    }
+
+    function ask(message, confirm) {
+      return new Promise((resolve) => {
+        modal.hidden = false;
+        modal.replaceChildren();
+        const card = el("div", "ask-card");
+        card.append(el("p", "", message));
+        const actions = el("div", "actions");
+        const no = el("button", "secondary", "Cancel");
+        no.type = "button";
+        const yes = el("button", "danger", confirm);
+        yes.type = "button";
+        actions.append(no, yes);
+        card.append(actions);
+        modal.append(card);
+        const finish = (ok) => {
+          modal.hidden = true;
+          modal.replaceChildren();
+          resolve(ok);
+        };
+        no.addEventListener("click", () => finish(false));
+        yes.addEventListener("click", () => finish(true));
+      });
+    }
+
+    async function saveCamera() {
+      const draft = readDraft();
+      if (!draft) return;
+      try {
+        const body = await request("/api/saved", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: draft.name,
+            host: draft.host,
+            deviceId: draft.id,
+            username: draft.username,
+            password: draft.password,
+            port: draft.port || undefined,
+          }),
+        });
+        rememberCamera(body.id || draft.id);
+        state.found = state.found.filter((item) => item.id !== draft.id);
+        await refreshCameras();
+        toast("Camera saved.");
+        dismissOverlay();
+        if (state.tab === "setup") paintSetup();
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+
+    async function refreshCameras() {
+      const body = await request("/api/saved");
+      state.cameras = body.cameras || [];
+      if (!state.cameras.some((item) => item.id === state.cameraId)) {
+        state.cameraId = state.cameras[0]?.id || null;
+      }
+      if (!state.overlay && state.tab === "setup") paintSetup();
+      paintChrome();
+    }
+
+    async function saveTiming() {
+      const extra = {};
+      for (const id of ["motionMinPercent", "motionMinSeconds", "motionHoldSeconds", "motionHoldPercent", "humanDetectMinScore", "humanDetectIntervalSeconds", "faceScanIntervalMinutes", "faceScanLookbackHours"]) {
+        const input = document.querySelector("#" + id);
+        if (input && input.value !== "") extra[id] = Number(input.value);
+      }
+      try {
+        const body = await request("/api/live/record", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(recordBody(extra)),
+        });
+        applyRecord(body);
+        toast("Saved.");
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+
+    async function uploadSound(input) {
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file) return;
+      if (!/\.mp3$/i.test(file.name) && file.type !== "audio/mpeg") {
+        toast("Choose an MP3 file.");
+        return;
+      }
+      try {
+        const body = await request("/api/live/human-sound", {
+          method: "POST",
+          headers: { "content-type": file.type || "audio/mpeg" },
+          body: file,
+        });
+        state.record = { ...(state.record || {}), humanSoundCustom: Boolean(body.custom) };
+        if (state.tab === "setup") paintSetup();
+        toast("Custom sound saved.");
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+
+    document.addEventListener("click", async (event) => {
+      const target = event.target.closest("[data-action]");
+      if (!target) return;
+      const action = target.dataset.action;
+      if (action === "tab") {
+        setTab(target.dataset.tab);
+        return;
+      }
+      if (action === "tile-size") {
+        const size = target.dataset.size;
+        if (size !== "small" && size !== "medium" && size !== "large") return;
+        state.tileSize = size;
+        try { sessionStorage.setItem("v380-tile", size); } catch { /* keep the choice for this visit */ }
+        applyTileSize();
+        if (state.tab === "videos" || state.tab === "shots" || state.tab === "faces") paintLibrary(state.tab);
+        return;
+      }
+      if (action === "tile-sort") {
+        state.sort = target.dataset.sort === "oldest" ? "oldest" : "newest";
+        try { sessionStorage.setItem("v380-sort", state.sort); } catch { /* keep the choice for this visit */ }
+        if (state.tab === "videos" || state.tab === "shots" || state.tab === "faces") paintLibrary(state.tab);
+        return;
+      }
+      if (action === "select-camera") {
+        rememberCamera(Number(target.dataset.id));
+        lensPick = 0;
+        paintChrome();
+        if (state.tab === "setup") paintSetup();
+        syncLive();
+        return;
+      }
+      if (action === "edit-camera") {
+        event.stopPropagation();
+        const item = state.cameras.find((cameraItem) => cameraItem.id === Number(target.dataset.id));
+        if (!item) return;
+        openOverlay({
+          type: "editor",
+          draft: { saved: true, id: item.id, name: item.name || "", host: item.host || "", username: item.username || "", password: "", port: item.port || 8800 },
+        });
+        return;
+      }
+      if (action === "edit-found") {
+        const item = state.found.find((cameraItem) => cameraItem.id === Number(target.dataset.id));
+        if (!item) return;
+        openOverlay({
+          type: "editor",
+          draft: {
+            saved: false,
+            id: item.id,
+            name: item.name || "",
+            host: item.host || item.ip || "",
+            username: item.username || "",
+            password: "",
+            port: item.port || 8800,
+          },
+        });
+        return;
+      }
+      if (action === "add-camera") {
+        openOverlay({ type: "editor", draft: { saved: false, id: "", name: "", host: "", username: "", password: "", port: 8800 } });
+        return;
+      }
+      if (action === "close") {
+        dismissOverlay();
+        return;
+      }
+      if (action === "save-camera") {
+        await saveCamera();
+        return;
+      }
+      if (action === "check-login") {
+        const draft = readDraft();
+        if (!draft) return;
+        try {
+          const body = await request("/api/login", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: draft.name,
+              host: draft.host,
+              deviceId: draft.id,
+              username: draft.username,
+              password: draft.password,
+              port: draft.port || undefined,
+            }),
+          });
+          toast("Login accepted. Camera version " + body.version + ".");
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "remove-camera") {
+        const id = state.overlay?.draft?.id;
+        if (!id) return;
+        const ok = await ask("Remove this camera from the saved list?", "Remove");
+        if (!ok) return;
+        try {
+          await request("/api/saved?id=" + id, { method: "DELETE" });
+          if (state.cameraId === id) state.cameraId = null;
+          await refreshCameras();
+          toast("Camera removed.");
+          dismissOverlay();
+          if (state.tab === "setup") paintSetup();
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "find" || action === "scan") {
+        try {
+          const body = await request(action === "find" ? "/api/discover" : "/api/v380");
+          state.found = body.cameras || [];
+          toast(state.found.length ? "Found " + state.found.length + "." : "No new cameras.");
+          paintSetup();
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "mode") {
+        const mode = target.dataset.mode;
+        try {
+          const body = await request("/api/live/record", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(recordBody({ mode })),
+          });
+          applyRecord(body);
+          for (const button of document.querySelectorAll("[data-action='mode']")) {
+            button.setAttribute("aria-pressed", button.dataset.mode === mode ? "true" : "false");
+          }
+          toast(mode === "off" ? "Recording is off." : mode === "always" ? "Continuous recording is on." : "Motion recording is on.");
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "toggle") {
+        const key = target.dataset.key;
+        const next = target.getAttribute("aria-pressed") !== "true";
+        target.setAttribute("aria-pressed", next ? "true" : "false");
+        try {
+          const body = await request("/api/live/record", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(recordBody({ [key]: next })),
+          });
+          applyRecord(body);
+        } catch (error) {
+          target.setAttribute("aria-pressed", next ? "false" : "true");
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "save-timing") {
+        await saveTiming();
+        return;
+      }
+      if (action === "save-keep") {
+        try {
+          const body = await request("/api/keep", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              keepAmount: document.querySelector("#keepAmount")?.value ?? "",
+              keepUnit: document.querySelector("#keepUnit")?.value || "days",
+              outDir: document.querySelector("#outDir")?.value || state.outDir,
+            }),
+          });
+          state.keep = { amount: body.amount, unit: body.unit || state.keep.unit };
+          state.outDir = document.querySelector("#outDir")?.value.trim() || state.outDir;
+          state.clips = null;
+          state.shots = null;
+          state.faces = null;
+          toast(body.amount ? "Keeping the last " + body.amount + " " + body.unit + "." : "Keeping every saved video.");
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "play-sound") {
+        const audio = new Audio("/api/live/human-sound?v=" + Date.now());
+        audio.play().catch(() => toast("Tap again to allow sound."));
+        return;
+      }
+      if (action === "reset-sound") {
+        try {
+          await request("/api/live/human-sound", { method: "DELETE" });
+          state.record = { ...(state.record || {}), humanSoundCustom: false };
+          paintSetup();
+          toast("Using the bundled chime.");
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "scan-faces") {
+        try {
+          await request("/api/faces/scan?" + new URLSearchParams({ outDir: state.outDir }), { method: "POST" });
+          state.faces = null;
+          toast("Face scan finished.");
+          paintLibrary("faces");
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (action === "lib-day") {
+        const lib = libraries[target.dataset.lib];
+        if (!lib) return;
+        state[lib.day] = target.dataset.day || "";
+        state[lib.hour] = "";
+        paintLibrary(target.dataset.lib);
+        main.scrollTop = 0;
+        return;
+      }
+      if (action === "lib-hour") {
+        const lib = libraries[target.dataset.lib];
+        if (!lib) return;
+        state[lib.hour] = target.dataset.hour || "";
+        const top = main.scrollTop;
+        paintLibrary(target.dataset.lib);
+        main.scrollTop = top;
+        return;
+      }
+      if (action === "open-clip") {
+        const files = hourItems("videos").map((item) => item.file);
+        openOverlay({ type: "clip", file: target.dataset.file, files });
+        return;
+      }
+      if (action === "open-shot" || action === "open-face") {
+        const face = action === "open-face";
+        const name = face ? "faces" : "shots";
+        const list = face ? state.faces : state.shots;
+        const item = (list || []).find((entry) => entry.file === target.dataset.file);
+        if (!item) return;
+        openOverlay({
+          type: "still",
+          kind: face ? "face" : "human",
+          file: item.file,
+          frames: item.frames?.length ? item.frames : [item.file],
+          index: 0,
+          neighbors: hourItems(name).map((entry) => entry.file),
+        });
+        return;
+      }
+      if (action === "frame") {
+        if (state.overlay?.type === "still") {
+          state.overlay.index = Number(target.dataset.index);
+          paintOverlay();
+        }
+        return;
+      }
+      if (action === "older" || action === "newer") {
+        const view = state.overlay;
+        if (!view || view.type !== "clip") return;
+        const index = view.files.indexOf(view.file);
+        const next = action === "older" ? index + 1 : index - 1;
+        if (next < 0 || next >= view.files.length) return;
+        view.file = view.files[next];
+        paintOverlay();
+        const clip = (state.clips || []).find((item) => item.file === view.file);
+        if (clip && clip.humanDetected) playChime();
+        return;
+      }
+      if (action === "still-older" || action === "still-newer") {
+        moveStill(action === "still-older" ? 1 : -1);
+        return;
+      }
+      if (action === "layout") {
+        const name = target.dataset.layout;
+        if (name !== "grid" && name !== "vertical" && name !== "horizontal" && name !== "focus" && name !== "pair") return;
+        liveLayout = name;
+        lensPick = 0;
+        try { sessionStorage.setItem("v380-layout", name); } catch { /* keep the choice for this visit */ }
+        paintLens();
+        paintSplit();
+        scheduleLive();
+        rememberRoute("replace");
+        return;
+      }
+      if (action === "focus-pane") {
+        if (liveLayout !== "focus") return;
+        liveFocus = Number(target.dataset.index) || 0;
+        paintSplit();
+        scheduleLive();
+        return;
+      }
+      if (action === "lens") {
+        lensPick = Number(target.dataset.lens) || 0;
+        paintLens();
+        paintSplit();
+        scheduleLive();
+        return;
+      }
+      if (action === "delete-view") {
+        await deleteView();
+      }
+    });
+
+    async function deleteView() {
+      const view = state.overlay;
+      if (!view) return;
+      if (view.type === "clip") {
+        const ok = await ask("Delete this video from this computer?", "Delete");
+        if (!ok) return;
+        try {
+          await request("/api/clip/delete?" + new URLSearchParams({ file: view.file, outDir: state.outDir }), { method: "POST" });
+          state.clips = (state.clips || []).filter((clip) => clip.file !== view.file);
+          toast("Video deleted.");
+          dismissOverlay();
+          if (state.tab === "videos") paintLibrary("videos");
+        } catch (error) {
+          toast(error.message);
+        }
+        return;
+      }
+      if (view.type !== "still") return;
+      const file = view.frames[view.index];
+        const ok = await ask(view.kind === "face" ? "Delete this face?" : "Delete this screenshot from this computer?", "Delete");
+      if (!ok) return;
+      try {
+        const path = view.kind === "face" ? "/api/face/delete" : "/api/human/delete";
+        await request(path + "?" + new URLSearchParams({ file, outDir: state.outDir }), { method: "POST" });
+        if (view.kind === "human") {
+          state.shots = null;
+          toast("Screenshot deleted.");
+          dismissOverlay();
+          if (state.tab === "shots") paintLibrary("shots");
+          return;
+        }
+        view.frames.splice(view.index, 1);
+        state.faces = null;
+        if (!view.frames.length) {
+          toast("Face deleted.");
+          dismissOverlay();
+          if (state.tab === "faces") paintLibrary("faces");
+          return;
+        }
+        view.index = Math.min(view.index, view.frames.length - 1);
+        toast("Face deleted.");
+        paintOverlay();
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+
+    function namedTab(hash) {
+      const name = String(hash || "").replace("#", "");
+      if (name === "people" || name === "stills" || name === "screenshots") return "shots";
+      return tabs.includes(name) ? name : "live";
+    }
+
+    window.addEventListener("hashchange", () => {
+      pendingFile = "";
+      if (state.overlay) closeOverlay();
+      setTab(namedTab(location.hash), false);
+    });
+
+    window.addEventListener("popstate", () => {
+      const params = new URLSearchParams(location.search);
+      if (state.overlay && !params.get("file")) closeOverlay();
+      const tab = applyRoute() || namedTab(location.hash);
+      const again = painted === tab;
+      setTab(tab, false);
+      if (again && !state.overlay && (tab === "videos" || tab === "shots" || tab === "faces")) paintLibrary(tab);
+      if (pendingFile) restorePending();
+    });
+
+    document.addEventListener("visibilitychange", () => syncLive());
+    window.addEventListener("resize", () => {
+      const split = document.querySelector("#split");
+      if (split && !split.hidden) placePanes(split);
+      scheduleLive();
+    });
+
+    async function boot() {
+      try {
+        const stored = localStorage.getItem("v380-mobile-camera");
+        if (stored) state.cameraId = Number(stored);
+        const size = sessionStorage.getItem("v380-tile");
+        if (size === "small" || size === "medium" || size === "large") state.tileSize = size;
+        const sort = sessionStorage.getItem("v380-sort");
+        if (sort === "newest" || sort === "oldest") state.sort = sort;
+        const layout = sessionStorage.getItem("v380-layout");
+        if (layout === "grid" || layout === "vertical" || layout === "horizontal" || layout === "focus" || layout === "pair") liveLayout = layout;
+      } catch {
+        /* Start with the first camera. */
+      }
+      applyTileSize();
+      try {
+        const [saved, keep, record] = await Promise.all([
+          request("/api/saved"),
+          request("/api/keep"),
+          request("/api/live/record"),
+        ]);
+        state.cameras = saved.cameras || [];
+        if (keep.outDir) state.outDir = keep.outDir;
+        state.keep = { amount: keep.amount, unit: keep.unit || "days" };
+        applyRecord(record);
+      } catch (error) {
+        toast(error.message);
+      }
+      const routed = applyRoute();
+      if (!state.cameras.some((item) => item.id === state.cameraId)) {
+        state.cameraId = state.cameras[0]?.id || null;
+      }
+      const tab = routed || namedTab(location.hash);
+      if (location.hash !== "#" + tab) {
+        history.replaceState(null, "", location.pathname + location.search + "#" + tab);
+      }
+      setTab(tab, false);
+    }
+
+    function rememberRoute(mode) {
+      if (new URLSearchParams(location.search).get("full") === "1") return;
+      if (pendingFile && !state.overlay) return;
+      const params = new URLSearchParams();
+      const names = { live: "live", videos: "videos", shots: "screenshots", faces: "faces", setup: "setup" };
+      params.set("view", names[state.tab] || "live");
+      if (state.cameraId) params.set("camera", String(state.cameraId));
+      if (state.tab === "live") params.set("layout", liveLayout);
+      const lib = libraries[state.tab];
+      if (lib) {
+        if (state[lib.day]) params.set("day", state[lib.day]);
+        if (state[lib.hour]) params.set("hour", state[lib.hour]);
+      }
+      if (state.overlay?.type === "clip") params.set("file", state.overlay.file);
+      if (state.overlay?.type === "still") {
+        params.set("file", state.overlay.frames[state.overlay.index] || state.overlay.file);
+      }
+      const next = location.pathname + "?" + params.toString() + "#" + state.tab;
+      if (next === location.pathname + location.search + location.hash) return;
+      if (mode === "push") history.pushState(state.overlay ? { overlay: 1 } : null, "", next);
+      else if (state.overlay) history.replaceState(history.state && history.state.overlay ? history.state : { overlay: 0 }, "", next);
+      else history.replaceState(null, "", next);
+    }
+
+    function focusLibrary(name, file) {
+      const lib = libraries[name];
+      if (!lib) return;
+      const day = String(file).slice(0, 10);
+      const hour = (clockOf(file) || "").slice(0, 2);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) state[lib.day] = day;
+      if (/^\d{2}$/.test(hour)) state[lib.hour] = hour;
+    }
+
+    function restorePending() {
+      if (!pendingFile || state.overlay) return;
+      const file = pendingFile;
+      if (state.tab === "videos") {
+        if (state.clips == null) return;
+        const clip = state.clips.find((item) => item.file === file);
+        if (!clip) {
+          pendingFile = "";
+          rememberRoute("replace");
+          return;
+        }
+        pendingFile = "";
+        focusLibrary("videos", file);
+        paintLibrary("videos");
+        openOverlay({ type: "clip", file, files: hourItems("videos").map((item) => item.file) }, { restore: true });
+        return;
+      }
+      if (state.tab !== "shots" && state.tab !== "faces") return;
+      const face = state.tab === "faces";
+      const list = face ? state.faces : state.shots;
+      if (list == null) return;
+      const item = list.find((entry) => entry.file === file || (entry.frames || []).includes(file));
+      if (!item) {
+        pendingFile = "";
+        rememberRoute("replace");
+        return;
+      }
+      pendingFile = "";
+      const frames = item.frames?.length ? item.frames : [item.file];
+      const index = Math.max(0, frames.indexOf(file));
+      const name = face ? "faces" : "shots";
+      focusLibrary(name, item.file);
+      paintLibrary(name);
+      openOverlay({
+        type: "still",
+        kind: face ? "face" : "human",
+        file: item.file,
+        frames,
+        index,
+        neighbors: hourItems(name).map((entry) => entry.file),
+      }, { restore: true });
+    }
+
+    function applyRoute() {
+      const params = new URLSearchParams(location.search);
+      const camera = Number(params.get("camera"));
+      if (camera) state.cameraId = camera;
+      const full = params.get("full") === "1";
+      document.querySelector("#shell").classList.toggle("full", full);
+      const layout = params.get("layout");
+      if (layout === "grid" || layout === "vertical" || layout === "horizontal" || layout === "focus" || layout === "pair") liveLayout = layout;
+      pendingFile = params.get("file") || "";
+      const day = params.get("day") || "";
+      const hour = params.get("hour") || "";
+      const view = params.get("view") || "";
+      let tab = "";
+      if (full || view === "live") tab = "live";
+      else if (view === "files" || view === "videos" || view === "video") tab = "videos";
+      else if (view === "humans" || view === "screenshots" || view === "screenshot" || view === "human") tab = "shots";
+      else if (view === "faces" || view === "face") tab = "faces";
+      else if (view === "settings") tab = "setup";
+      if (day && libraries[tab]) {
+        state[libraries[tab].day] = day;
+        if (hour) state[libraries[tab].hour] = hour;
+      }
+      if (tab !== "videos" && tab !== "shots" && tab !== "faces") pendingFile = "";
+      return tab;
+    }
+
+    boot();
+  </script>
+</body>
+</html>

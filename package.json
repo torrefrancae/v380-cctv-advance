@@ -1,12 +1,12 @@
 {
   "name": "v380-live",
-  "description": "Live view and motion recording for V380 cameras on the local network.",
+  "description": "Local-network CCTV for V380 cameras: one HEVC pull, motion-gated recording, and on-device person and face detection.",
   "private": true,
   "type": "module",
   "scripts": {
     "sync": "tsx src/sync.ts",
     "ui": "tsx src/server.ts",
-    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs --external:@tensorflow/tfjs --external:@tensorflow/tfjs-backend-cpu --external:@tensorflow-models/coco-ssd --external:jpeg-js"
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs --external:@tensorflow/tfjs --external:@tensorflow/tfjs-backend-cpu --external:@tensorflow-models/coco-ssd --external:@tensorflow-models/blazeface --external:jpeg-js"
   },
   "devDependencies": {
     "@types/jpeg-js": "^0.3.0",
@@ -17,6 +17,7 @@
     "typescript": "^5.9.2"
   },
   "dependencies": {
+    "@tensorflow-models/blazeface": "^0.1.0",
     "@tensorflow-models/coco-ssd": "^2.2.3",
     "@tensorflow/tfjs": "^4.22.0",
     "@tensorflow/tfjs-backend-cpu": "^4.22.0",

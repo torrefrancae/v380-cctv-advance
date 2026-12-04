@@ -15,6 +15,9 @@ import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, wri
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
 import { lastHumanDetect, warmHumanDetect } from "./human-detect.js";
 import { listHumanShots, pipeHumanShot, removeHumanShot, resolveHumanShot } from "./human-shots.js";
+import { listFaceCollections, pipeFaceShot, removeFaceShot, resolveFaceShot } from "./face-shots.js";
+import { faceScanStatus, refreshFaceScanScheduler, runFaceScan, startFaceScanScheduler } from "./face-scan.js";
+import { warmFaceDetect } from "./face-detect.js";
 import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, stopLive, streamLive } from "./live.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
@@ -271,6 +274,11 @@ const server = http.createServer(async (req, res) => {
       res.end(fs.readFileSync(path.join(root, "public", file)));
       return;
     }
+    if (req.method === "GET" && (url.pathname === "/mobile" || url.pathname === "/mobile/")) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(fs.readFileSync(path.join(root, "public", "mobile", "index.html")));
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/api/reveal") {
       const body = await readJson(req);
       const folder = dayFolder(body.outDir, (body.date ?? "").trim());
@@ -303,6 +311,37 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/humans") {
       send(res, 200, { shots: listHumanShots(url.searchParams.get("outDir") ?? undefined) });
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/faces") {
+      send(res, 200, {
+        collections: listFaceCollections(url.searchParams.get("outDir") ?? undefined),
+        scan: faceScanStatus(),
+      });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/faces/scan") {
+      const result = await runFaceScan(url.searchParams.get("outDir") ?? undefined);
+      send(res, 200, { ok: true, ...result, scan: faceScanStatus() });
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/api/face" || url.pathname === "/api/face/download")) {
+      const shot = resolveFaceShot(url.searchParams.get("outDir") ?? undefined, url.searchParams.get("file") ?? "");
+      if (!shot || !fs.existsSync(shot) || fs.statSync(shot).size < 64) {
+        send(res, 404, { error: "Face shot not found" });
+        return;
+      }
+      pipeFaceShot(req, res, shot, url.pathname.endsWith("/download"));
+      return;
+    }
+    if ((req.method === "DELETE" || req.method === "POST") && (url.pathname === "/api/face" || url.pathname === "/api/face/delete")) {
+      const outDir = url.searchParams.get("outDir") ?? undefined;
+      const file = (url.searchParams.get("file") ?? "").replaceAll("\\", "/");
+      if (!removeFaceShot(outDir, file)) {
+        send(res, 404, { error: "Face shot not found" });
+        return;
+      }
+      send(res, 200, { ok: true, file });
       return;
     }
     if (req.method === "GET" && (url.pathname === "/api/human" || url.pathname === "/api/human/download")) {
@@ -438,6 +477,10 @@ const server = http.createServer(async (req, res) => {
         liveHumanDetectMinScore: readLiveSettings().humanDetectMinScore,
         liveHumanDetectIntervalSeconds: readLiveSettings().humanDetectIntervalSeconds,
         liveHumanSoundEnabled: readLiveSettings().humanSoundEnabled,
+        liveFaceScanEnabled: readLiveSettings().faceScanEnabled,
+        liveFaceScanIntervalMinutes: readLiveSettings().faceScanIntervalMinutes,
+        liveFaceScanLookbackHours: readLiveSettings().faceScanLookbackHours,
+        liveFaceScan: faceScanStatus(),
         liveHumanDetected: live.humanDetected || liveHumanDetect().found,
         liveHumanScore: Math.max(live.humanScore || 0, liveHumanDetect().score || 0),
         liveHumanReady: liveHumanDetect().ready || lastHumanDetect().ready,
@@ -544,8 +587,12 @@ const server = http.createServer(async (req, res) => {
         humanDetectMinScore: settings.humanDetectMinScore,
         humanDetectIntervalSeconds: settings.humanDetectIntervalSeconds,
         humanSoundEnabled: settings.humanSoundEnabled,
+        faceScanEnabled: settings.faceScanEnabled,
+        faceScanIntervalMinutes: settings.faceScanIntervalMinutes,
+        faceScanLookbackHours: settings.faceScanLookbackHours,
         humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
+        faceScan: faceScanStatus(),
       });
       return;
     }
@@ -591,6 +638,9 @@ const server = http.createServer(async (req, res) => {
         humanDetectMinScore?: number;
         humanDetectIntervalSeconds?: number;
         humanSoundEnabled?: boolean;
+        faceScanEnabled?: boolean;
+        faceScanIntervalMinutes?: number;
+        faceScanLookbackHours?: number;
       };
       if (
         body.mode === undefined
@@ -604,12 +654,21 @@ const server = http.createServer(async (req, res) => {
         && body.humanDetectMinScore === undefined
         && body.humanDetectIntervalSeconds === undefined
         && body.humanSoundEnabled === undefined
+        && body.faceScanEnabled === undefined
+        && body.faceScanIntervalMinutes === undefined
+        && body.faceScanLookbackHours === undefined
       ) {
         throw new Error("Send mode, enabled, or a motion threshold");
       }
       const saved = writeLiveSettings(body);
       await applyLiveRecordPreference();
       if (saved.humanDetectEnabled && saved.mode === "motion") warmHumanDetect();
+      if (saved.faceScanEnabled) {
+        warmFaceDetect();
+        refreshFaceScanScheduler();
+      } else {
+        refreshFaceScanScheduler();
+      }
       const live = liveRecordStatus(resolveOutDir(undefined));
       send(res, 200, {
         ok: true,
@@ -624,8 +683,12 @@ const server = http.createServer(async (req, res) => {
         humanDetectMinScore: saved.humanDetectMinScore,
         humanDetectIntervalSeconds: saved.humanDetectIntervalSeconds,
         humanSoundEnabled: saved.humanSoundEnabled,
+        faceScanEnabled: saved.faceScanEnabled,
+        faceScanIntervalMinutes: saved.faceScanIntervalMinutes,
+        faceScanLookbackHours: saved.faceScanLookbackHours,
         humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
+        faceScan: faceScanStatus(),
         liveRecording: live.recording,
         liveFile: live.file,
         liveBytes: live.bytes,
@@ -702,6 +765,8 @@ server.listen(port, "0.0.0.0", () => {
   }
   const sweep = setInterval(() => sweepOldVideos(), 15_000);
   sweep.unref();
+  startFaceScanScheduler();
+  if (readLiveSettings().faceScanEnabled) warmFaceDetect();
   const restart = setTimeout(() => {
     restarting = true;
     active?.abort();

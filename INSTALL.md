@@ -1,6 +1,6 @@
 # Install V380 Live on Windows
 
-This installs the program that watches a V380 camera on the same network, records live or motion clips, and copies SD card recordings to MP4 files on this PC.
+This installs the program that watches a V380 camera on the same network, shows it live, and records motion or continuous clips as MP4 files on this PC.
 
 The setup file is not signed by Microsoft. The browser and Windows warn about that. Choose the keep and run options below. The file is the latest installer from this project:
 
@@ -51,9 +51,9 @@ Do this in the V380 app on Android or iOS before you use this program. The camer
 3. Click **Find on network** and select the camera. **Scan V380** is only for a PC that already has the V380 app installed and signed in.
 4. Enter the **username** and **password** you set in the phone app.
 5. Click **Save camera**.
-6. In **Settings**, set **Live recording** to **Motion** (default), **Continuous**, or **Off**, then **Apply live recording**. **Live** shows a Motion or Continuous badge only while a clip is being saved.
-7. **Files** shows Icons or List. **Streamed** and **Motion** badges mark live-saved clips. **Download** and **Delete** sit on each still.
-8. Open **Settings** to change how long local videos are kept, then **Apply keep**. The default is 30 days. The camera SD card is not changed.
+6. Open **Setup**. Set recording to **Motion** (default), **Continuous**, or **Off**. **Live** shows percent and seconds while motion is detected. The badge stays gray until the minimum time is met, then turns red. A person adds a score.
+7. **Videos**, **Screenshots**, and **Faces** group the library by day and hour. **Streamed**, **Motion**, and **Person** mark saved clips. **Download** and **Delete** act on the local copy. **Screenshots** opens the extra frames from a burst. **Faces** shows crops from those stills.
+8. In **Setup**, set how long local videos are kept, then save. The default is 30 days. The camera SD card is not changed.
 
 The next time, choose the camera under **Saved cameras**. Closing the page leaves the record mode running.
 
