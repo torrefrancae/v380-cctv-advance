@@ -801,12 +801,18 @@
       keep: { amount: 30, unit: "days" },
       record: null,
       clips: null,
+      videoDays: [],
+      videoReady: {},
       videoDay: "",
       videoHour: "",
       shots: null,
+      shotDays: [],
+      shotReady: {},
       shotDay: "",
       shotHour: "",
       faces: null,
+      faceDays: [],
+      faceReady: {},
       faceDay: "",
       faceHour: "",
       tileSize: "medium",
@@ -831,9 +837,9 @@
     let liveFocus = 0;
     let lastLiveHuman = false;
     let pendingFile = "";
-    let clipGen = 0;
-    let shotGen = 0;
-    let faceGen = 0;
+    const libraryGen = { videos: 0, shots: 0, faces: 0 };
+    const libraryBusy = { videos: false, shots: false, faces: false };
+    const libraryJobs = new Map();
     let playGen = 0;
     let statusTimer = 0;
     let painted = "";
@@ -1497,7 +1503,12 @@
         face: false,
         scan: false,
         items: () => state.clips,
-        load: () => loadClips(),
+        days: "videoDays",
+        ready: "videoReady",
+        list: "clips",
+        path: "/api/clips",
+        pick: (body) => (body.clips || []).filter((clip) => !clip.removed),
+        load: () => loadLibrary("videos"),
         tile: (item) => clipTile(item),
       },
       shots: {
@@ -1509,7 +1520,12 @@
         face: false,
         scan: false,
         items: () => state.shots,
-        load: () => loadShots(),
+        days: "shotDays",
+        ready: "shotReady",
+        list: "shots",
+        path: "/api/humans",
+        pick: (body) => body.shots || [],
+        load: () => loadLibrary("shots"),
         tile: (item) => stillTile(item, false),
       },
       faces: {
@@ -1521,7 +1537,12 @@
         face: true,
         scan: true,
         items: () => state.faces,
-        load: () => loadFaces(),
+        days: "faceDays",
+        ready: "faceReady",
+        list: "faces",
+        path: "/api/faces",
+        pick: (body) => body.collections || [],
+        load: () => loadLibrary("faces"),
         tile: (item) => stillTile(item, true),
       },
     };
@@ -1533,18 +1554,104 @@
       return scan;
     }
 
+    function todayStamp() {
+      const now = new Date();
+      return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+    }
+
+    function finishLibrary(page) {
+      main.replaceChildren(page);
+      const chip = main.querySelector(".days [aria-pressed='true']");
+      const row = chip && chip.parentElement;
+      if (chip && row) row.scrollLeft = Math.max(0, chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2);
+      rememberRoute("replace");
+    }
+
+    function libraryParams(day) {
+      const params = new URLSearchParams({ outDir: state.outDir });
+      if (day) params.set("day", day);
+      return params;
+    }
+
+    async function fetchLibraryDay(name, day, gen, quiet) {
+      const lib = libraries[name];
+      const key = name + "\0" + day;
+      if ((state[lib.ready] || {})[day]) return;
+      const pending = libraryJobs.get(key);
+      if (pending) return pending;
+      const run = (async () => {
+        const url = lib.path + "?" + libraryParams(day);
+        const body = quiet ? await json(url) : await request(url);
+        if (gen !== libraryGen[name]) return;
+        const incoming = lib.pick(body);
+        const rest = (state[lib.list] || []).filter((item) => String(item.file).slice(0, 10) !== day);
+        state[lib.list] = rest.concat(incoming);
+        state[lib.ready][day] = true;
+        if (state.tab === name && !state.overlay && state[lib.day] === day) paintLibrary(name);
+        restorePending();
+      })().catch((error) => {
+        if (gen !== libraryGen[name] || quiet) return;
+        toast(error.message);
+      }).finally(() => {
+        if (libraryJobs.get(key) === run) libraryJobs.delete(key);
+      });
+      libraryJobs.set(key, run);
+      return run;
+    }
+
+    async function loadLibrary(name) {
+      const lib = libraries[name];
+      const gen = ++libraryGen[name];
+      libraryBusy[name] = true;
+      state[lib.ready] = {};
+      state[lib.days] = [];
+      state[lib.list] = null;
+      try {
+        const body = await request("/api/days?" + libraryParams() + "&kind=" + encodeURIComponent(name));
+        if (gen !== libraryGen[name]) return;
+        const days = body.days || [];
+        state[lib.days] = days;
+        state[lib.list] = [];
+        if (!days.length) {
+          if (state.tab === name && !state.overlay) paintLibrary(name);
+          return;
+        }
+        const fileDay = String(pendingFile || "").slice(0, 10);
+        const today = todayStamp();
+        const preferred = state[lib.day];
+        const first = days.includes(preferred) ? preferred
+          : days.includes(fileDay) ? fileDay
+            : days.includes(today) ? today
+              : days[0];
+        state[lib.day] = first;
+        if (state.tab === name && !state.overlay) paintLibrary(name);
+        await fetchLibraryDay(name, first, gen, false);
+        const next = days[days.indexOf(first) + 1];
+        if (next) void fetchLibraryDay(name, next, gen, true);
+      } catch (error) {
+        if (gen !== libraryGen[name]) return;
+        state[lib.list] = [];
+        state[lib.days] = [];
+        toast(error.message);
+        if (state.tab === name && !state.overlay) paintLibrary(name);
+      } finally {
+        if (gen === libraryGen[name]) libraryBusy[name] = false;
+      }
+    }
+
     function paintLibrary(name) {
       const lib = libraries[name];
       const items = lib.items();
+      const days = state[lib.days] || [];
       if (items == null) {
         const page = el("div", "page");
         if (lib.scan) page.append(scanButton());
         page.append(skeleton(lib.face));
         main.replaceChildren(page);
-        void lib.load();
+        if (!libraryBusy[name]) void loadLibrary(name);
         return;
       }
-      if (!items.length) {
+      if (!days.length) {
         const page = el("div", "page");
         if (lib.scan) page.append(scanButton());
         const card = el("section", "card");
@@ -1561,18 +1668,10 @@
         main.replaceChildren(page);
         return;
       }
+      if (!days.includes(state[lib.day])) state[lib.day] = days[0] || "";
       const page = el("div", "page");
       if (lib.scan) page.append(scanButton());
       page.append(libraryTools());
-      const groups = new Map();
-      const sorted = items.slice().sort(fileOrder);
-      for (const item of sorted) {
-        const day = String(item.file).slice(0, 10);
-        if (!groups.has(day)) groups.set(day, []);
-        groups.get(day).push(item);
-      }
-      const days = [...groups.keys()];
-      if (!days.includes(state[lib.day])) state[lib.day] = days[0] || "";
       const strip = el("div", "days");
       strip.setAttribute("role", "tablist");
       strip.setAttribute("aria-label", "Days");
@@ -1586,7 +1685,13 @@
         strip.append(button);
       }
       page.append(strip);
-      const chosen = groups.get(state[lib.day]) || [];
+      if (!(state[lib.ready] || {})[state[lib.day]]) {
+        page.append(skeleton(lib.face));
+        finishLibrary(page);
+        void fetchLibraryDay(name, state[lib.day], libraryGen[name], false);
+        return;
+      }
+      const chosen = items.filter((item) => String(item.file).slice(0, 10) === state[lib.day]).sort(fileOrder);
       const word = chosen.length === 1 ? lib.noun : lib.plural;
       page.append(el("p", "hint", chosen.length + " " + word));
       const hours = new Map();
@@ -1614,11 +1719,7 @@
         for (const item of list) grid.append(lib.tile(item));
         page.append(grid);
       }
-      main.replaceChildren(page);
-      const chip = main.querySelector(".days [aria-pressed='true']");
-      const row = chip && chip.parentElement;
-      if (chip && row) row.scrollLeft = Math.max(0, chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2);
-      rememberRoute("replace");
+      finishLibrary(page);
     }
 
     function hourItems(name) {
@@ -1690,21 +1791,6 @@
       return button;
     }
 
-    async function loadClips() {
-      const gen = ++clipGen;
-      try {
-        const body = await request("/api/clips?" + new URLSearchParams({ outDir: state.outDir }));
-        if (gen !== clipGen) return;
-        state.clips = (body.clips || []).filter((clip) => !clip.removed);
-      } catch (error) {
-        if (gen !== clipGen) return;
-        state.clips = [];
-        toast(error.message);
-      }
-      if (state.tab === "videos" && !state.overlay) paintLibrary("videos");
-      restorePending();
-    }
-
     function stillTile(item, face) {
       const button = el("button", face ? "tile face" : "tile");
       button.type = "button";
@@ -1722,36 +1808,6 @@
         button.append(el("span", "count", String(item.count || item.frames.length)));
       }
       return button;
-    }
-
-    async function loadShots() {
-      const gen = ++shotGen;
-      try {
-        const body = await request("/api/humans?" + new URLSearchParams({ outDir: state.outDir }));
-        if (gen !== shotGen) return;
-        state.shots = body.shots || [];
-      } catch (error) {
-        if (gen !== shotGen) return;
-        state.shots = [];
-        toast(error.message);
-      }
-      if (state.tab === "shots" && !state.overlay) paintLibrary("shots");
-      restorePending();
-    }
-
-    async function loadFaces() {
-      const gen = ++faceGen;
-      try {
-        const body = await request("/api/faces?" + new URLSearchParams({ outDir: state.outDir }));
-        if (gen !== faceGen) return;
-        state.faces = body.collections || [];
-      } catch (error) {
-        if (gen !== faceGen) return;
-        state.faces = [];
-        toast(error.message);
-      }
-      if (state.tab === "faces" && !state.overlay) paintLibrary("faces");
-      restorePending();
     }
 
     function paintSetup() {
@@ -3060,6 +3116,8 @@
       const file = pendingFile;
       if (state.tab === "videos") {
         if (state.clips == null) return;
+        const fileDay = file.slice(0, 10);
+        if ((state.videoDays || []).includes(fileDay) && !state.videoReady[fileDay]) return;
         const clip = state.clips.find((item) => item.file === file);
         if (!clip) {
           pendingFile = "";
@@ -3075,7 +3133,11 @@
       if (state.tab !== "shots" && state.tab !== "faces") return;
       const face = state.tab === "faces";
       const list = face ? state.faces : state.shots;
+      const ready = face ? state.faceReady : state.shotReady;
+      const days = face ? state.faceDays : state.shotDays;
       if (list == null) return;
+      const fileDay = file.slice(0, 10);
+      if ((days || []).includes(fileDay) && !ready[fileDay]) return;
       const item = list.find((entry) => entry.file === file || (entry.frames || []).includes(file));
       if (!item) {
         pendingFile = "";

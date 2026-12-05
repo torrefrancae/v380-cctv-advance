@@ -153,11 +153,12 @@ export function saveHumanShot(
   return { file, group: groupRel, index };
 }
 
-export function listHumanShots(outDir: string | undefined): HumanShot[] {
+export function listHumanShots(outDir: string | undefined, day?: string): HumanShot[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
   const shots: HumanShot[] = [];
-  for (const date of fs.readdirSync(dir)) {
+  const dates = day ? [day] : fs.readdirSync(dir);
+  for (const date of dates) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const folder = path.join(dir, date, "humans");
     if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue;

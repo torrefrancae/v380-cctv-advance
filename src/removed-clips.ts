@@ -73,15 +73,16 @@ export function rememberRemoved(outDir: string, files: string[], manual = false)
   writeRecords(records);
 }
 
-export function listedClips(outDir: string | undefined, now = new Date()) {
+export function listedClips(outDir: string | undefined, now = new Date(), day?: string) {
   syncRemoved(outDir, now);
   const dir = resolveOutDir(outDir);
-  const clips = listClips(outDir).map((clip) => ({ ...clip, removed: false }));
+  const clips = listClips(outDir, day).map((clip) => ({ ...clip, removed: false }));
   /* Keep-limit auto-deletes stay visible as crossed-out rows so they can be
      fetched again after the keep window is raised. Manual trash deletes stay
      off the list (still blocked from re-download via removed.json). */
   for (const item of readRecords()) {
     if (!sameDir(item.outDir, dir) || item.manual) continue;
+    if (day && !item.file.startsWith(`${day}/`)) continue;
     if (clips.some((clip) => clip.file.replaceAll("\\", "/") === item.file)) continue;
     clips.push({
       file: item.file,

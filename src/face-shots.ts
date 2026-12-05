@@ -125,11 +125,12 @@ export function replaceFacesForSource(
   return saved;
 }
 
-export function listFaceShots(outDir: string | undefined): FaceShot[] {
+export function listFaceShots(outDir: string | undefined, day?: string): FaceShot[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
   const shots: FaceShot[] = [];
-  for (const date of fs.readdirSync(dir)) {
+  const dates = day ? [day] : fs.readdirSync(dir);
+  for (const date of dates) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const folder = path.join(dir, date, "faces");
     if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue;
@@ -157,9 +158,9 @@ export function listFaceShots(outDir: string | undefined): FaceShot[] {
 }
 
 /** One thumbnail per Screenshots burst; frames include faces from every 10s sub-still. */
-export function listFaceCollections(outDir: string | undefined): FaceCollection[] {
+export function listFaceCollections(outDir: string | undefined, day?: string): FaceCollection[] {
   const byGroup = new Map<string, FaceShot[]>();
-  for (const shot of listFaceShots(outDir)) {
+  for (const shot of listFaceShots(outDir, day)) {
     const list = byGroup.get(shot.group) || [];
     list.push(shot);
     byGroup.set(shot.group, list);

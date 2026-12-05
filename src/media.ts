@@ -89,14 +89,15 @@ export function pipeDownload(res: http.ServerResponse, file: string) {
   fs.createReadStream(file).pipe(res);
 }
 
-export function listClips(outDir: string | undefined): SavedClip[] {
+export function listClips(outDir: string | undefined, day?: string): SavedClip[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
   const clips: SavedClip[] = [];
-  for (const date of fs.readdirSync(dir)) {
+  const dates = day ? [day] : fs.readdirSync(dir);
+  for (const date of dates) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const folder = path.join(dir, date);
-    if (!fs.statSync(folder).isDirectory()) continue;
+    if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue;
     for (const name of fs.readdirSync(folder)) {
       if (!/^\d{6}\.mp4$/.test(name)) continue;
       const full = path.join(folder, name);
