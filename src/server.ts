@@ -14,6 +14,7 @@ import { readCctvDay } from "./cctv-day.js";
 import { clearDuty, msUntilThreeAm, readDuty, writeDuty } from "./duty.js";
 import { SD_SYNC_ENABLED } from "./features.js";
 import { ensureDefaultKeep, parseKeep, pruneKept, readKeep, removeLocalClip, writeKeep } from "./keep.js";
+import { listClipDays, listFaceDays, listHumanDays } from "./library-days.js";
 import { listedClips, rememberRemoved, syncRemoved } from "./removed-clips.js";
 import { lastHumanDetect, warmHumanDetect } from "./human-detect.js";
 import { listHumanShots, pipeHumanShot, removeHumanShot, resolveHumanShot } from "./human-shots.js";
@@ -300,6 +301,11 @@ function ignoreClientClose(req: http.IncomingMessage, res: http.ServerResponse) 
   socket.on("error", ignore);
 }
 
+function queryDay(url: URL): string | undefined {
+  const day = (url.searchParams.get("day") || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : undefined;
+}
+
 const handleRequest: http.RequestListener = async (req, res) => {
   ignoreClientClose(req, res);
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -350,17 +356,31 @@ const handleRequest: http.RequestListener = async (req, res) => {
       send(res, 200, { ok: true, deleted, amount: keep?.amount ?? null, unit: keep?.unit ?? null });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/days") {
+      const outDir = url.searchParams.get("outDir") ?? undefined;
+      const kind = url.searchParams.get("kind") || "videos";
+      const days = kind === "shots"
+        ? listHumanDays(outDir)
+        : kind === "faces"
+          ? listFaceDays(outDir)
+          : listClipDays(outDir);
+      send(res, 200, { days });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/clips") {
-      send(res, 200, { clips: listedClips(url.searchParams.get("outDir") ?? undefined) });
+      const outDir = url.searchParams.get("outDir") ?? undefined;
+      send(res, 200, { clips: listedClips(outDir, new Date(), queryDay(url)) });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/humans") {
-      send(res, 200, { shots: listHumanShots(url.searchParams.get("outDir") ?? undefined) });
+      const outDir = url.searchParams.get("outDir") ?? undefined;
+      send(res, 200, { shots: listHumanShots(outDir, queryDay(url)) });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/faces") {
+      const outDir = url.searchParams.get("outDir") ?? undefined;
       send(res, 200, {
-        collections: listFaceCollections(url.searchParams.get("outDir") ?? undefined),
+        collections: listFaceCollections(outDir, queryDay(url)),
         scan: faceScanStatus(),
       });
       return;
