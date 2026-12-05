@@ -6,7 +6,7 @@
   "scripts": {
     "sync": "tsx src/sync.ts",
     "ui": "tsx src/server.ts",
-    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs --external:@tensorflow/tfjs --external:@tensorflow/tfjs-backend-cpu --external:@tensorflow-models/coco-ssd --external:@tensorflow-models/blazeface --external:jpeg-js"
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs --external:@tensorflow/tfjs --external:@tensorflow/tfjs-backend-cpu --external:@tensorflow-models/coco-ssd --external:@tensorflow-models/blazeface --external:jpeg-js && esbuild src/face-worker.ts --bundle --platform=node --format=esm --outfile=dist/face-worker.mjs --external:@tensorflow/tfjs --external:@tensorflow/tfjs-backend-cpu --external:@tensorflow-models/coco-ssd --external:@tensorflow-models/blazeface --external:jpeg-js"
   },
   "devDependencies": {
     "@types/jpeg-js": "^0.3.0",
