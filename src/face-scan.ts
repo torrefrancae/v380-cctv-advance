@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
+import { fileURLToPath } from "node:url";
 import { appRoot } from "./app-root.js";
-import { detectFacesInJpeg } from "./face-detect.js";
 import { faceSourceKey, replaceFacesForSource } from "./face-shots.js";
 import { listHumanShots } from "./human-shots.js";
 import { readLiveSettings } from "./live-settings.js";
@@ -24,6 +25,53 @@ interface ScanState {
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 let bootTimer: NodeJS.Timeout | null = null;
+let faceWorker: Worker | null = null;
+let faceJob = 0;
+const faceWait = new Map<number, {
+  resolve: (crops: Array<{ jpeg: Buffer; score: number }>) => void;
+  reject: (error: Error) => void;
+}>();
+
+function startFaceWorker(): Worker {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "face-worker.mjs");
+  const child = new Worker(file);
+  child.on("message", (message: { id: number; crops?: Array<{ jpeg: Uint8Array; score: number }>; error?: string }) => {
+    const wait = faceWait.get(message.id);
+    if (!wait) return;
+    faceWait.delete(message.id);
+    if (message.error) {
+      wait.reject(new Error(message.error));
+      return;
+    }
+    wait.resolve((message.crops || []).map((crop) => ({
+      jpeg: Buffer.from(crop.jpeg),
+      score: crop.score,
+    })));
+  });
+  const fail = (error: Error) => {
+    if (faceWorker === child) faceWorker = null;
+    for (const wait of faceWait.values()) wait.reject(error);
+    faceWait.clear();
+  };
+  child.on("error", fail);
+  child.on("exit", (code) => {
+    if (code) fail(new Error(`face worker exited ${code}`));
+    else if (faceWorker === child) faceWorker = null;
+  });
+  child.unref();
+  return child;
+}
+
+function detectFrame(file: string): Promise<Array<{ jpeg: Buffer; score: number }>> {
+  const id = faceJob + 1;
+  faceJob = id;
+  if (!faceWorker) faceWorker = startFaceWorker();
+  const child = faceWorker;
+  return new Promise((resolve, reject) => {
+    faceWait.set(id, { resolve, reject });
+    child.postMessage({ id, file });
+  });
+}
 
 function stateFile(): string {
   return path.join(appRoot(), "runtime", "face-scan.json");
@@ -135,8 +183,7 @@ export async function runFaceScan(outDir?: string): Promise<{ scanned: number; s
       if (migration && alreadyHasFaces(outDir, frame.file)) continue;
       const prior = state.scanned[frame.file];
       if (!migration && prior && Math.abs(prior - frame.mtimeMs) < 1) continue;
-      const buffer = fs.readFileSync(frame.full);
-      const crops = await detectFacesInJpeg(buffer);
+      const crops = await detectFrame(frame.full);
       const written = replaceFacesForSource(
         outDir,
         frame.file,

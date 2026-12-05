@@ -116,8 +116,8 @@
     }
     #tabs { position: relative; z-index: 5; }
     #shell.live #main { overflow: hidden; background: var(--stage); display: flex; }
-    #shell.full { grid-template-rows: minmax(0, 1fr); }
-    #shell.full #top, #shell.full #tabs { display: none; }
+    #shell.full { grid-template-rows: minmax(0, 1fr) auto; }
+    #shell.full #top { display: none; }
     #tabs {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
