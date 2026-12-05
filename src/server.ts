@@ -295,7 +295,9 @@ function ignoreClientClose(req: http.IncomingMessage, res: http.ServerResponse) 
   const ignore = () => undefined;
   req.on("error", ignore);
   res.on("error", ignore);
-  req.socket?.on("error", ignore);
+  const socket = req.socket;
+  if (!socket || socket.listenerCount("error") > 0) return;
+  socket.on("error", ignore);
 }
 
 const handleRequest: http.RequestListener = async (req, res) => {
