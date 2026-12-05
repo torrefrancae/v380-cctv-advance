@@ -291,7 +291,15 @@ function httpsPageRedirect(req: http.IncomingMessage, res: http.ServerResponse, 
   return true;
 }
 
+function ignoreClientClose(req: http.IncomingMessage, res: http.ServerResponse) {
+  const ignore = () => undefined;
+  req.on("error", ignore);
+  res.on("error", ignore);
+  req.socket?.on("error", ignore);
+}
+
 const handleRequest: http.RequestListener = async (req, res) => {
+  ignoreClientClose(req, res);
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
   try {
     if (httpsPageRedirect(req, res, url)) return;
@@ -804,6 +812,7 @@ function redirectHost(header: string) {
 function startPort80Redirect() {
   const httpPort = Number(process.env.V380_HTTP_PORT || 80);
   const redirect = http.createServer((req, res) => {
+    ignoreClientClose(req, res);
     const host = redirectHost(req.headers.host || "") || "localhost";
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     res.writeHead(301, {
