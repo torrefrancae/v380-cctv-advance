@@ -2,14 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { appRoot } from "./app-root.js";
 import { detectFacesInJpeg } from "./face-detect.js";
-import { replaceFacesForSource } from "./face-shots.js";
+import { faceSourceKey, replaceFacesForSource } from "./face-shots.js";
 import { listHumanShots } from "./human-shots.js";
 import { readLiveSettings } from "./live-settings.js";
 import { resolveOutDir } from "./media.js";
 
+/** Bump when detection changes so already-scanned stills get another pass. */
+const SCAN_VERSION = 2;
+/** One catch-up window after a detector change. Covers a missed day plus the next. */
+const MIGRATION_LOOKBACK_HOURS = 72;
+
 interface ScanState {
   /** source relative path → source mtime when scanned */
   scanned: Record<string, number>;
+  version: number;
   lastRunAt: number;
   lastRunSaved: number;
   lastError?: string;
@@ -28,12 +34,13 @@ function readState(): ScanState {
     const raw = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as Partial<ScanState>;
     return {
       scanned: raw.scanned && typeof raw.scanned === "object" ? raw.scanned : {},
+      version: Number(raw.version) || 1,
       lastRunAt: Number(raw.lastRunAt) || 0,
       lastRunSaved: Number(raw.lastRunSaved) || Number((raw as { lastSaved?: number }).lastSaved) || 0,
       lastError: typeof raw.lastError === "string" ? raw.lastError : undefined,
     };
   } catch {
-    return { scanned: {}, lastRunAt: 0, lastRunSaved: 0 };
+    return { scanned: {}, version: SCAN_VERSION, lastRunAt: 0, lastRunSaved: 0 };
   }
 }
 
@@ -86,12 +93,22 @@ export function faceScanStatus() {
     enabled: settings.faceScanEnabled,
     intervalMinutes: settings.faceScanIntervalMinutes,
     lookbackHours: settings.faceScanLookbackHours,
+    version: state.version || 1,
     running,
     lastRunAt: state.lastRunAt || null,
     lastRunSaved: state.lastRunSaved,
     lastError: state.lastError || null,
     scannedCount: Object.keys(state.scanned).length,
   };
+}
+
+function alreadyHasFaces(outDir: string | undefined, file: string): boolean {
+  const normalized = file.replaceAll("\\", "/");
+  const day = normalized.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const groupDir = path.join(resolveOutDir(outDir), day, "faces", faceSourceKey(normalized));
+  if (!fs.existsSync(groupDir)) return false;
+  return fs.readdirSync(groupDir).some((name) => name.toLowerCase().endsWith(".jpg"));
 }
 
 /** Scan pending screenshot frames (incl. 10s sub-stills) in the lookback window. */
@@ -104,16 +121,22 @@ export async function runFaceScan(outDir?: string): Promise<{ scanned: number; s
   let scanned = 0;
   let saved = 0;
   try {
-    const frames = humanFramePaths(outDir, settings.faceScanLookbackHours);
+    const migration = state.version !== SCAN_VERSION;
+    const lookback = migration
+      ? Math.max(settings.faceScanLookbackHours, MIGRATION_LOOKBACK_HOURS)
+      : settings.faceScanLookbackHours;
+    const frames = humanFramePaths(outDir, lookback);
     const pending = frames.filter((frame) => {
+      if (migration) return !alreadyHasFaces(outDir, frame.file);
       const prior = state.scanned[frame.file];
       return !(prior && Math.abs(prior - frame.mtimeMs) < 1);
     }).length;
     for (const frame of frames) {
+      if (migration && alreadyHasFaces(outDir, frame.file)) continue;
       const prior = state.scanned[frame.file];
-      if (prior && Math.abs(prior - frame.mtimeMs) < 1) continue;
+      if (!migration && prior && Math.abs(prior - frame.mtimeMs) < 1) continue;
       const buffer = fs.readFileSync(frame.full);
-      const crops = await detectFacesInJpeg(buffer, 0.65);
+      const crops = await detectFacesInJpeg(buffer);
       const written = replaceFacesForSource(
         outDir,
         frame.file,
@@ -126,6 +149,7 @@ export async function runFaceScan(outDir?: string): Promise<{ scanned: number; s
       writeState(state);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    state.version = SCAN_VERSION;
     state.lastRunAt = Date.now();
     state.lastRunSaved = saved;
     writeState(state);
