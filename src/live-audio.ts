@@ -4,10 +4,10 @@ import { decryptAudio } from "./session.js";
 
 const clients = new Set<ServerResponse>();
 
-export function pushLiveAudio(payload: Buffer, key: Buffer) {
-  if (!clients.size || payload.length < 16) return;
+export function livePcm(payload: Buffer, key: Buffer): Buffer | null {
+  if (payload.length < 16) return null;
   const pcm = pcmFromIma(decryptAudio(payload, key));
-  if (!pcm) return;
+  if (!pcm || !clients.size) return pcm;
   for (const res of clients) {
     if (res.writableEnded || res.destroyed) {
       clients.delete(res);
@@ -16,6 +16,7 @@ export function pushLiveAudio(payload: Buffer, key: Buffer) {
     if (res.writableLength > 32000) continue;
     res.write(pcm);
   }
+  return pcm;
 }
 
 export function closeLiveAudio() {

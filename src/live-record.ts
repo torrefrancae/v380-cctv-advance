@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { Writable } from "node:stream";
 import { ffmpegBin } from "./app-root.js";
 import { appendCctvClip, type CctvMotionPoint } from "./cctv-day.js";
 import { LIVE_SEGMENT_SECONDS, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
@@ -11,6 +12,13 @@ const GRAPH_MAX_POINTS = 3600;
 
 const COMMENT = "Streamed by V380 CCTV Advance";
 const PREROLL_MAX_BYTES = 2_500_000;
+const AUDIO_RATE = 8000;
+const AUDIO_PREROLL_MAX_BYTES = AUDIO_RATE * 2 * 180;
+
+interface TimedChunk {
+  at: number;
+  data: Buffer;
+}
 
 export type ClipOrigin = "live" | "download";
 export type LiveTrigger = "always" | "motion";
@@ -137,8 +145,10 @@ export class LiveRecorder {
   private minSeconds = 4;
   private holdMs = 10_000;
   private holdPercent = 0.5;
-  private preroll: Buffer[] = [];
+  private preroll: TimedChunk[] = [];
   private prerollBytes = 0;
+  private audioPreroll: TimedChunk[] = [];
+  private audioPrerollBytes = 0;
   private clipId = "";
   private graph: CctvMotionPoint[] = [];
   private lastGraphAt = 0;
@@ -223,6 +233,8 @@ export class LiveRecorder {
       this.lastHumanScanAt = 0;
       this.preroll = [];
       this.prerollBytes = 0;
+      this.audioPreroll = [];
+      this.audioPrerollBytes = 0;
     }
   }
 
@@ -333,6 +345,17 @@ export class LiveRecorder {
     activeStdin.write(chunk);
   }
 
+  writeAudio(chunk: Buffer) {
+    if (this.closed || !chunk.length || this.mode === "off") return;
+    if (this.mode === "motion") {
+      this.pushAudioPreroll(chunk);
+      if (Date.now() >= this.armedUntil) return;
+    }
+    const pipe = this.audioInput();
+    if (!pipe || pipe.destroyed || pipe.writableLength > 256000) return;
+    pipe.write(chunk);
+  }
+
   async stop() {
     this.closed = true;
     this.armedUntil = 0;
@@ -343,12 +366,54 @@ export class LiveRecorder {
   }
 
   private pushPreroll(chunk: Buffer) {
-    this.preroll.push(chunk);
+    this.preroll.push({ at: Date.now(), data: chunk });
     this.prerollBytes += chunk.length;
     while (this.prerollBytes > PREROLL_MAX_BYTES && this.preroll.length > 1) {
       const dropped = this.preroll.shift();
-      if (dropped) this.prerollBytes -= dropped.length;
+      if (dropped) this.prerollBytes -= dropped.data.length;
     }
+    const oldest = this.preroll[0]?.at ?? 0;
+    while (this.audioPreroll.length > 1 && oldest && this.audioPreroll[0].at < oldest) {
+      const dropped = this.audioPreroll.shift();
+      if (dropped) this.audioPrerollBytes -= dropped.data.length;
+    }
+  }
+
+  private pushAudioPreroll(chunk: Buffer) {
+    this.audioPreroll.push({ at: Date.now(), data: chunk });
+    this.audioPrerollBytes += chunk.length;
+    while (this.audioPrerollBytes > AUDIO_PREROLL_MAX_BYTES && this.audioPreroll.length > 1) {
+      const dropped = this.audioPreroll.shift();
+      if (dropped) this.audioPrerollBytes -= dropped.data.length;
+    }
+  }
+
+  private audioInput(): Writable | null {
+    const pipe = this.child?.stdio[3];
+    if (!pipe || typeof pipe === "number") return null;
+    return pipe as Writable;
+  }
+
+  private flushPreroll() {
+    const video = this.child?.stdin;
+    const audio = this.audioInput();
+    if (!this.audioPreroll.length) audio?.write(Buffer.alloc(Math.floor(AUDIO_RATE / 5)));
+    const videoStart = this.preroll[0]?.at ?? 0;
+    const audioStart = this.audioPreroll[0]?.at ?? 0;
+    if (video && audio && videoStart && audioStart > videoStart + 40) {
+      const samples = Math.round(((audioStart - videoStart) / 1000) * AUDIO_RATE);
+      if (samples > 0) audio.write(Buffer.alloc(samples * 2));
+    }
+    while (this.audioPreroll.length && videoStart && this.audioPreroll[0].at + 40 < videoStart) {
+      const dropped = this.audioPreroll.shift();
+      if (dropped) this.audioPrerollBytes -= dropped.data.length;
+    }
+    for (const piece of this.preroll) video?.write(piece.data);
+    for (const piece of this.audioPreroll) audio?.write(piece.data);
+    this.preroll = [];
+    this.prerollBytes = 0;
+    this.audioPreroll = [];
+    this.audioPrerollBytes = 0;
   }
 
   private pushGraph(percent: number) {
@@ -373,26 +438,33 @@ export class LiveRecorder {
     this.clipId = randomUUID();
     this.graph = [];
     this.lastGraphAt = 0;
+    /* Microphone is 8 kHz PCM on a second pipe so the saved clip keeps the picture and the sound. */
     this.child = spawn(ffmpegBin(), [
       "-hide_banner", "-loglevel", "error",
       "-fflags", "+genpts",
       "-f", "hevc", "-i", "pipe:0",
-      "-an",
+      "-f", "s16le", "-ar", String(AUDIO_RATE), "-ac", "1", "-i", "pipe:3",
+      "-map", "0:v:0", "-map", "1:a:0",
       "-c:v", "copy",
+      "-c:a", "aac", "-b:a", "64k",
       "-metadata", `comment=${COMMENT}`,
       "-metadata", `description=${COMMENT}`,
       "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
       "-f", "mp4",
       this.partial,
-    ], { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
-    this.child.stderr?.on("data", () => undefined);
+    ], { stdio: ["pipe", "ignore", "pipe", "pipe"], windowsHide: true });
+    this.child.stdin?.on("error", () => undefined);
+    this.audioInput()?.on("error", () => undefined);
+    let error = "";
+    this.child.stderr?.on("data", (chunk: Buffer) => {
+      error = (error + chunk.toString()).slice(-400);
+    });
     this.child.on("error", () => undefined);
-    if (flushPreroll && this.preroll.length) {
-      const stdin = this.child.stdin;
-      for (const piece of this.preroll) stdin?.write(piece);
-      this.preroll = [];
-      this.prerollBytes = 0;
-    }
+    this.child.on("close", (code) => {
+      if (code && code !== 255 && error) console.error(error.trim());
+    });
+    if (flushPreroll) this.flushPreroll();
+    else this.audioInput()?.write(Buffer.alloc(AUDIO_RATE / 5));
   }
 
   private closeSegment(): Promise<void> {
@@ -409,6 +481,7 @@ export class LiveRecorder {
     const minSeconds = this.minSeconds;
     const humanKeep = this.humanKeep;
     const humanScore = this.humanScore;
+    const audio = this.audioInput();
     this.child = null;
     this.partial = "";
     this.qualifiedMs = 0;
@@ -474,6 +547,7 @@ export class LiveRecorder {
       child.once("close", finish);
       try {
         child.stdin?.end();
+        audio?.end();
       } catch {
         child.kill("SIGKILL");
         finish();
