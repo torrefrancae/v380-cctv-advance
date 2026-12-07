@@ -21,6 +21,7 @@ import { listHumanShots, pipeHumanShot, removeHumanShot, resolveHumanShot } from
 import { listFaceCollections, pipeFaceShot, removeFaceShot, resolveFaceShot } from "./face-shots.js";
 import { faceScanStatus, refreshFaceScanScheduler, runFaceScan, startFaceScanScheduler } from "./face-scan.js";
 import { warmFaceDetect } from "./face-detect.js";
+import { streamLiveAudio } from "./live-audio.js";
 import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, stopLive, streamLive } from "./live.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
@@ -779,6 +780,14 @@ const handleRequest: http.RequestListener = async (req, res) => {
         username: camera.username,
         password: camera.password,
       }, res, closed.signal, outDir);
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/live/audio") {
+      const closed = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) closed.abort();
+      });
+      await streamLiveAudio(res, closed.signal);
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/events") {

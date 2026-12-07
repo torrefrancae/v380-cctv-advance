@@ -6,6 +6,7 @@ import { saveHumanShot } from "./human-shots.js";
 import { LiveRecorder } from "./live-record.js";
 import { isLiveRecordEnabled, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 import { MotionDetector } from "./motion.js";
+import { closeLiveAudio, pushLiveAudio } from "./live-audio.js";
 import { decryptVideo, login, mediaKey, openCamera, type CameraConfig, type CameraSocket } from "./session.js";
 
 const VIDEO_TYPES = new Set([0, 1, 40, 41, 50, 51, 52, 53]);
@@ -133,6 +134,10 @@ async function writeFrames(
     const frame = assembled;
     assembled = Buffer.alloc(0);
     pending = -1;
+    if (type === 22) {
+      if (frame.length > 12) pushLiveAudio(frame.subarray(12), key);
+      continue;
+    }
     if (!VIDEO_TYPES.has(type) || frame.length <= 12) continue;
     const decoded = decryptVideo(frame.subarray(12), key);
     const at = startCode(decoded);
@@ -363,6 +368,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
         if (!viewer.res.writableEnded) viewer.res.end();
       }
       active.viewers.clear();
+      closeLiveAudio();
     };
     controller.signal.addEventListener("abort", halt);
     try {
