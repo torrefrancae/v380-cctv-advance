@@ -5,7 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { appRoot, ffmpegBin } from "./app-root.js";
 import { readOriginMeta, type ClipOrigin, type LiveTrigger } from "./live-record.js";
-import { mp4Seconds } from "./mp4-time.js";
+import { mp4Facts } from "./mp4-time.js";
 
 const CLIP = /^\d{4}-\d{2}-\d{2}\/\d{6}\.mp4$/;
 const jobs = new Map<string, Promise<void>>();
@@ -29,6 +29,7 @@ export interface SavedClip {
   trigger: LiveTrigger | null;
   humanDetected: boolean;
   humanScore: number;
+  audio: boolean;
 }
 
 export function screenViews(_clip: string): number {
@@ -104,15 +105,17 @@ export function listClips(outDir: string | undefined, day?: string): SavedClip[]
       const stat = fs.statSync(full);
       if (!stat.isFile() || stat.size <= 4096) continue;
       const meta = readOriginMeta(full);
+      const facts = mp4Facts(full, stat.size, stat.mtimeMs);
       clips.push({
         file: `${date}/${name}`,
         bytes: stat.size,
-        seconds: Math.round(mp4Seconds(full, stat.size, stat.mtimeMs)),
+        seconds: Math.round(facts.seconds),
         screens: screenViews(full),
         origin: meta.origin,
         trigger: meta.trigger,
         humanDetected: meta.humanDetected,
         humanScore: meta.humanScore,
+        audio: facts.audio,
       });
     }
   }
