@@ -603,7 +603,7 @@
       background: #000;
       object-fit: contain;
     }
-    .sheet-body.clip { overflow: hidden; padding: 0; gap: 0; }
+    .sheet-body.clip { overflow: visible; padding: 0; gap: 0; }
     .clip-stage {
       position: relative;
       flex: 1;
@@ -727,16 +727,30 @@
     #toast[hidden] { display: none; }
     .editor { background: var(--paper); color: var(--ink); }
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .media-actions { display: flex; gap: 8px; }
-    .media-actions > * {
-      flex: 1 1 0;
-      min-width: 0;
+    .media-actions { display: flex; align-items: center; gap: 8px; }
+    .media-actions .step { margin-left: auto; display: flex; gap: 8px; }
+    .media-actions .step > * { min-width: 96px; }
+    .dropup { position: relative; }
+    .dropup-menu {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 8px);
+      z-index: 5;
+      min-width: 168px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 12px;
+      background: #1c2126;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .dropup-menu[hidden] { display: none; }
+    .dropup-menu > * {
+      width: 100%;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 0 6px;
-      font-size: 14px;
-      white-space: nowrap;
       text-decoration: none;
     }
   </style>
@@ -2314,6 +2328,39 @@
       return draft;
     }
 
+    function closeDropups() {
+      for (const menu of document.querySelectorAll(".dropup-menu")) {
+        menu.hidden = true;
+        const button = menu.parentElement && menu.parentElement.querySelector("[data-action='more-actions']");
+        if (button) button.setAttribute("aria-expanded", "false");
+      }
+    }
+
+    function mediaBar(older, newer, download, remove) {
+      const bar = el("div", "media-actions");
+      const menu = el("div", "dropup-menu");
+      menu.hidden = true;
+      menu.setAttribute("role", "menu");
+      download.setAttribute("role", "menuitem");
+      remove.setAttribute("role", "menuitem");
+      menu.append(download, remove);
+      const more = el("button", "secondary", "Actions");
+      more.type = "button";
+      more.dataset.action = "more-actions";
+      more.setAttribute("aria-haspopup", "menu");
+      more.setAttribute("aria-expanded", "false");
+      const drop = el("div", "dropup");
+      drop.append(more, menu);
+      bar.append(drop);
+      if (older || newer) {
+        const step = el("div", "step");
+        if (older) step.append(older);
+        if (newer) step.append(newer);
+        bar.append(step);
+      }
+      return bar;
+    }
+
     function paintClip() {
       const file = state.overlay.file;
       overlay.append(sheetBar(whenOf(file)));
@@ -2394,7 +2441,6 @@
       motion.hidden = true;
       motion.style.color = "#d7dde3";
       foot.append(motion);
-      const actions = el("div", "media-actions");
       const older = el("button", "secondary", "Older");
       older.type = "button";
       older.dataset.action = "older";
@@ -2410,8 +2456,7 @@
       const remove = el("button", "danger", "Delete");
       remove.type = "button";
       remove.dataset.action = "delete-view";
-      actions.append(older, newer, download, remove);
-      foot.append(actions);
+      foot.append(mediaBar(older, newer, download, remove));
       body.append(foot);
       overlay.append(body);
       video.addEventListener("loadedmetadata", () => {
@@ -2692,26 +2737,25 @@
         foot.append(film);
       }
       const neighbors = view.neighbors || [];
-      const actions = el("div", "media-actions");
+      let older = null;
+      let newer = null;
       if (neighbors.length > 1) {
-        const older = el("button", "secondary", "Older");
+        older = el("button", "secondary", "Older");
         older.type = "button";
         older.dataset.action = "still-older";
-        const newer = el("button", "secondary", "Newer");
+        newer = el("button", "secondary", "Newer");
         newer.type = "button";
         newer.dataset.action = "still-newer";
         const at = neighbors.indexOf(view.file);
         older.disabled = at < 0 || at >= neighbors.length - 1;
         newer.disabled = at <= 0;
-        actions.append(older, newer);
       }
       const download = el("a", "secondary", "Download");
       download.href = qs(view.kind === "face" ? "/api/face/download" : "/api/human/download", file);
       const remove = el("button", "danger", "Delete");
       remove.type = "button";
       remove.dataset.action = "delete-view";
-      actions.append(download, remove);
-      foot.append(actions);
+      foot.append(mediaBar(older, newer, download, remove));
       overlay.append(foot);
       const strip = foot.querySelector(".film");
       const current = strip && strip.querySelector("[aria-pressed='true']");
@@ -2853,9 +2897,22 @@
     }
 
     document.addEventListener("click", async (event) => {
+      const toggle = event.target.closest("[data-action='more-actions']");
+      if (!toggle) closeDropups();
       const target = event.target.closest("[data-action]");
       if (!target) return;
       const action = target.dataset.action;
+      if (action === "more-actions") {
+        const menu = target.parentElement.querySelector(".dropup-menu");
+        if (!menu) return;
+        const willOpen = menu.hidden;
+        closeDropups();
+        if (willOpen) {
+          menu.hidden = false;
+          target.setAttribute("aria-expanded", "true");
+        }
+        return;
+      }
       if (action === "tab") {
         setTab(target.dataset.tab);
         return;
