@@ -638,10 +638,12 @@
     }
     .clip-controls span {
       flex: none;
-      min-width: 92px;
+      width: 13ch;
+      min-width: 13ch;
       text-align: right;
       font-size: 13px;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
       color: #d7dde3;
     }
     .still-stage {
@@ -2501,10 +2503,12 @@
     }
 
     function clipLength(video) {
-      if (video && Number.isFinite(video.duration) && video.duration > 0) return video.duration;
+      /* The playing file reports a duration that grows with the stream. The saved length is the whole clip. */
       const clip = (state.clips || []).find((item) => item.file === state.overlay?.file);
-      const seconds = Number(clip && clip.seconds);
-      return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+      const saved = Number(clip && clip.seconds);
+      if (Number.isFinite(saved) && saved > 0) return saved;
+      if (video && Number.isFinite(video.duration) && video.duration > 0) return video.duration;
+      return 0;
     }
 
     function canSeek(video) {
