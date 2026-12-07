@@ -697,6 +697,18 @@
     #toast[hidden] { display: none; }
     .editor { background: var(--paper); color: var(--ink); }
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .media-actions { display: flex; gap: 8px; }
+    .media-actions > * {
+      flex: 1 1 0;
+      min-width: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 6px;
+      font-size: 14px;
+      white-space: nowrap;
+      text-decoration: none;
+    }
   </style>
 </head>
 <body>
@@ -2329,7 +2341,7 @@
       motion.hidden = true;
       motion.style.color = "#d7dde3";
       foot.append(motion);
-      const nav = el("div", "pair");
+      const actions = el("div", "media-actions");
       const older = el("button", "secondary", "Older");
       older.type = "button";
       older.dataset.action = "older";
@@ -2340,21 +2352,12 @@
       const index = files.indexOf(file);
       older.disabled = index < 0 || index >= files.length - 1;
       newer.disabled = index <= 0;
-      nav.append(older, newer);
-      foot.append(nav);
-      const actions = el("div", "actions");
       const download = el("a", "secondary", "Download");
       download.href = "/api/download?" + new URLSearchParams({ file, outDir: state.outDir });
-      download.style.display = "inline-flex";
-      download.style.alignItems = "center";
-      download.style.minHeight = "44px";
-      download.style.padding = "0 16px";
-      download.style.borderRadius = "12px";
-      download.style.textDecoration = "none";
       const remove = el("button", "danger", "Delete");
       remove.type = "button";
       remove.dataset.action = "delete-view";
-      actions.append(download, remove);
+      actions.append(older, newer, download, remove);
       foot.append(actions);
       body.append(foot);
       overlay.append(body);
@@ -2632,8 +2635,8 @@
         foot.append(film);
       }
       const neighbors = view.neighbors || [];
+      const actions = el("div", "media-actions");
       if (neighbors.length > 1) {
-        const nav = el("div", "pair");
         const older = el("button", "secondary", "Older");
         older.type = "button";
         older.dataset.action = "still-older";
@@ -2643,18 +2646,10 @@
         const at = neighbors.indexOf(view.file);
         older.disabled = at < 0 || at >= neighbors.length - 1;
         newer.disabled = at <= 0;
-        nav.append(older, newer);
-        foot.append(nav);
+        actions.append(older, newer);
       }
-      const actions = el("div", "pair");
       const download = el("a", "secondary", "Download");
       download.href = qs(view.kind === "face" ? "/api/face/download" : "/api/human/download", file);
-      download.style.display = "inline-flex";
-      download.style.alignItems = "center";
-      download.style.justifyContent = "center";
-      download.style.minHeight = "44px";
-      download.style.borderRadius = "12px";
-      download.style.textDecoration = "none";
       const remove = el("button", "danger", "Delete");
       remove.type = "button";
       remove.dataset.action = "delete-view";
