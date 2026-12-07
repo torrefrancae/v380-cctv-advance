@@ -3286,7 +3286,16 @@
         pendingFile = "";
         focusLibrary("videos", file);
         openOverlay({ type: "clip", file, files: hourItems("videos").map((item) => item.file) }, { restore: true });
-        paintLibrary("videos");
+        /* Thumbnail encodes of old full-size clips take the CPU the player needs for its first frame. */
+        let drew = false;
+        const draw = () => {
+          if (drew) return;
+          drew = true;
+          paintLibrary("videos");
+        };
+        const video = document.querySelector("#player");
+        if (video) video.addEventListener("playing", draw, { once: true });
+        setTimeout(draw, 8000);
         return;
       }
       if (state.tab !== "shots" && state.tab !== "faces") return;
