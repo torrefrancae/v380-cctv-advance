@@ -78,13 +78,19 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
   fs.rmSync(capturePath, { force: true });
   const capture = fs.createWriteStream(capturePath);
   capture.on("error", () => undefined);
+  /* Burst two seconds so the picture starts, then stay just ahead of playback.
+     A full-speed encode of a 1920x3240 clip takes the CPU and the next open waits. */
   const child = spawn(ffmpegBin(), [
     "-hide_banner", "-loglevel", "error",
     "-probesize", "1048576",
     "-analyzeduration", "0",
-    "-fflags", "nobuffer+genpts",
+    "-readrate", "1.25",
+    "-readrate_initial_burst", "2",
+    "-fflags", "nobuffer+genpts+discardcorrupt",
     ...(start ? ["-ss", start.toFixed(3)] : []),
     "-i", full,
+    "-map", "0:v:0",
+    "-map", "0:a:0?",
     "-vf", "scale=640:-2:flags=fast_bilinear",
     "-c:a", "aac", "-b:a", "64k",
     "-c:v", "libx264",
@@ -100,6 +106,7 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
     "-muxpreload", "0",
     "-f", "mp4",
     "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+    "-frag_duration", "100000",
     "pipe:1",
   ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   const running = { id, child, done: false };
