@@ -6,8 +6,10 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { appRoot, ffmpegBin } from "./app-root.js";
 import { pipeFile, resolveClip } from "./media.js";
+import { pauseThumbs, resumeThumbs } from "./thumb.js";
 
 let active: { id: string; child: ChildProcess; done: boolean } | null = null;
+let playEpoch = 0;
 
 function stopActive() {
   const running = active;
@@ -78,14 +80,16 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
   fs.rmSync(capturePath, { force: true });
   const capture = fs.createWriteStream(capturePath);
   capture.on("error", () => undefined);
-  /* Burst two seconds so the picture starts, then stay just ahead of playback.
-     A full-speed encode of a 1920x3240 clip takes the CPU and the next open waits. */
+  /* Pacing the read (-readrate) held the first frames of a full-size HEVC clip for
+     over a second, so the picture sat on Starting playback. Two threads keep the
+     encode off the rest of the CPUs, and the previous encode is killed on the next open. */
+  const epoch = ++playEpoch;
+  pauseThumbs();
   const child = spawn(ffmpegBin(), [
     "-hide_banner", "-loglevel", "error",
+    "-threads", "2",
     "-probesize", "1048576",
     "-analyzeduration", "0",
-    "-readrate", "1.25",
-    "-readrate_initial_burst", "2",
     "-fflags", "nobuffer+genpts+discardcorrupt",
     ...(start ? ["-ss", start.toFixed(3)] : []),
     "-i", full,
@@ -128,6 +132,7 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
     if (running.done) return;
     running.done = true;
     if (active === running) active = null;
+    if (playEpoch === epoch) resumeThumbs();
     if (!res.writableEnded) res.end();
     if (code && code !== 0 && code !== 255 && error) console.error(error.trim());
   };

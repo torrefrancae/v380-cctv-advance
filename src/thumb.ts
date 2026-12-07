@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { appRoot, ffmpegBin } from "./app-root.js";
@@ -7,7 +7,31 @@ import { resolveClip } from "./media.js";
 
 const jobs = new Map<string, Promise<string | null>>();
 const waiting: Array<() => void> = [];
+const children = new Set<ChildProcess>();
 let running = 0;
+let thumbsPaused = false;
+
+function signalThumbs(signal: NodeJS.Signals) {
+  if (process.platform === "win32") return;
+  for (const child of children) {
+    if (child.exitCode !== null) continue;
+    try {
+      child.kill(signal);
+    } catch {
+      /* The thumbnail process already exited. */
+    }
+  }
+}
+
+export function pauseThumbs() {
+  thumbsPaused = true;
+  signalThumbs("SIGSTOP");
+}
+
+export function resumeThumbs() {
+  thumbsPaused = false;
+  signalThumbs("SIGCONT");
+}
 
 function slot<T>(work: () => Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -38,12 +62,18 @@ function grab(source: string, dest: string, seek: boolean): Promise<void> {
       partial,
     );
     const child = spawn(ffmpegBin(), args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    children.add(child);
+    if (thumbsPaused && process.platform !== "win32") child.kill("SIGSTOP");
     let error = "";
     child.stderr.on("data", (chunk: Buffer) => {
       error = (error + chunk.toString()).slice(-400);
     });
-    child.on("error", reject);
+    child.on("error", (err) => {
+      children.delete(child);
+      reject(err);
+    });
     child.on("close", (code) => {
+      children.delete(child);
       if (code !== 0) {
         fs.rmSync(partial, { force: true });
         reject(new Error(error.trim() || `ffmpeg exited ${code}`));
