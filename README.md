@@ -132,7 +132,7 @@ Those older files are full-size HEVC (often 1920×3240, three lenses stacked) an
 
 Opening a clip now does three things:
 
-1. The page sets the player straight to `GET /api/play` and starts as soon as the first decodable frame arrives. The note says **Starting playback.**
+1. The page sets the player straight to `GET /api/play` and starts as soon as the first decodable frame arrives. It does this before drawing the rest of that day's thumbnails, so a day with hundreds of clips does not sit in front of the picture. The note says **Starting playback.**
 2. That request makes one phone-sized H.264 copy (640 wide, two threads, a keyframe up front) and streams it. It does not run a second full-size encode beside the one you are watching, which was stalling the first frames.
 3. If the play runs to the end, the same bytes are rewritten into a fast-start file under `runtime/previews/`. The next open of that clip is a plain file read. A fragmented copy is never served that way: Chrome spends seconds on Range probes and the picture stays black.
 

@@ -1724,7 +1724,7 @@
         const rest = (state[lib.list] || []).filter((item) => String(item.file).slice(0, 10) !== day);
         state[lib.list] = rest.concat(incoming);
         state[lib.ready][day] = true;
-        if (state.tab === name && !state.overlay && state[lib.day] === day) paintLibrary(name);
+        if (state.tab === name && !state.overlay && state[lib.day] === day && !pendingFile) paintLibrary(name);
         restorePending();
       })().catch((error) => {
         if (gen !== libraryGen[name] || quiet) return;
@@ -3285,8 +3285,8 @@
         }
         pendingFile = "";
         focusLibrary("videos", file);
-        paintLibrary("videos");
         openOverlay({ type: "clip", file, files: hourItems("videos").map((item) => item.file) }, { restore: true });
+        paintLibrary("videos");
         return;
       }
       if (state.tab !== "shots" && state.tab !== "faces") return;
@@ -3308,7 +3308,6 @@
       const index = Math.max(0, frames.indexOf(file));
       const name = face ? "faces" : "shots";
       focusLibrary(name, item.file);
-      paintLibrary(name);
       openOverlay({
         type: "still",
         kind: face ? "face" : "human",
@@ -3317,6 +3316,7 @@
         index,
         neighbors: hourItems(name).map((entry) => entry.file),
       }, { restore: true });
+      paintLibrary(name);
     }
 
     function applyRoute() {
