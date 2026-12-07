@@ -231,8 +231,8 @@ function transcode(id: string, source: string, dest: string): Promise<void> {
     const child = spawn(ffmpegBin(), [
       "-y", "-hide_banner", "-loglevel", "error",
       "-i", source,
-      "-an",
       "-vf", "scale=960:-2",
+      "-c:a", "aac", "-b:a", "64k",
       "-c:v", "libx264",
       "-preset", "ultrafast",
       "-crf", "28",
