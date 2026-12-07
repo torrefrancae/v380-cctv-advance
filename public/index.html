@@ -166,6 +166,20 @@
       gap: 6px;
       z-index: 2;
     }
+    .sound {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 2;
+      min-height: 28px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.55);
+      color: #fff;
+      font: inherit;
+    }
+    .sound[aria-pressed="false"] { opacity: 0.55; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -573,8 +587,9 @@
     #clip-canvas[hidden] { display: none !important; }
     #player.clip-source {
       position: absolute;
-      width: 1px;
-      height: 1px;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       max-height: none;
       opacity: 0;
       pointer-events: none;
@@ -825,6 +840,10 @@
     let toastTimer = 0;
     let liveToken = 0;
     let liveStop = null;
+    let liveSound = true;
+    let liveAudioStop = null;
+    let liveAudioCtx = null;
+    let liveGain = null;
     let liveBitmap = null;
     let livePaint = 0;
     let clipPaint = 0;
@@ -840,7 +859,6 @@
     const libraryGen = { videos: 0, shots: 0, faces: 0 };
     const libraryBusy = { videos: false, shots: false, faces: false };
     const libraryJobs = new Map();
-    let playGen = 0;
     let statusTimer = 0;
     let painted = "";
 
@@ -1012,7 +1030,6 @@
     }
 
     function closeOverlay() {
-      playGen += 1;
       if (clipPaint) cancelAnimationFrame(clipPaint);
       clipPaint = 0;
       clipLenses = 1;
@@ -1103,6 +1120,17 @@
       const badges = el("div", "badges");
       badges.id = "live-badges";
       stage.append(badges);
+      const sound = el("button", "sound", liveSound ? "Sound on" : "Sound off");
+      sound.type = "button";
+      sound.setAttribute("aria-pressed", liveSound ? "true" : "false");
+      sound.addEventListener("click", () => {
+        liveSound = !liveSound;
+        sound.textContent = liveSound ? "Sound on" : "Sound off";
+        sound.setAttribute("aria-pressed", liveSound ? "true" : "false");
+        if (liveGain) liveGain.gain.value = liveSound ? 1 : 0;
+        if (liveSound) liveAudioCtx?.resume();
+      });
+      stage.append(sound);
       const lens = el("div", "lens");
       lens.id = "lens";
       lens.hidden = true;
@@ -1357,16 +1385,83 @@
       return state.tab === "live" && !state.overlay && !document.hidden && Boolean(camera());
     }
 
+    function stopLiveAudio() {
+      liveAudioStop?.abort();
+      liveAudioStop = null;
+      const ctx = liveAudioCtx;
+      liveAudioCtx = null;
+      liveGain = null;
+      ctx?.close().catch(() => undefined);
+    }
+
     function stopLive() {
       liveToken += 1;
       liveStop?.abort();
       liveStop = null;
+      stopLiveAudio();
       if (livePaint) cancelAnimationFrame(livePaint);
       livePaint = 0;
       if (liveBitmap) liveBitmap.close();
       liveBitmap = null;
       lensCount = 1;
       lensPick = 0;
+    }
+
+    async function playLiveAudio(token) {
+      stopLiveAudio();
+      const controller = new AbortController();
+      liveAudioStop = controller;
+      let ctx;
+      try {
+        ctx = new AudioContext();
+        liveAudioCtx = ctx;
+        const gain = ctx.createGain();
+        gain.gain.value = liveSound ? 1 : 0;
+        gain.connect(ctx.destination);
+        liveGain = gain;
+        await ctx.resume();
+        while (token === liveToken && !controller.signal.aborted) {
+          const response = await fetch("/api/live/audio?t=" + Date.now(), { signal: controller.signal, cache: "no-store" });
+          if (!response.ok || !response.body || token !== liveToken) break;
+          const reader = response.body.getReader();
+          let pending = new Uint8Array(0);
+          let nextAt = ctx.currentTime + 0.2;
+          let ended = false;
+          while (token === liveToken && !controller.signal.aborted) {
+            const step = await reader.read();
+            if (step.done) {
+              ended = true;
+              break;
+            }
+            const merged = new Uint8Array(pending.length + step.value.length);
+            merged.set(pending);
+            merged.set(step.value, pending.length);
+            const samples = Math.floor(merged.length / 2);
+            if (samples < 400) {
+              pending = merged;
+              continue;
+            }
+            const pcm = merged.slice(0, samples * 2);
+            pending = merged.slice(samples * 2);
+            const floats = new Float32Array(samples);
+            const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+            for (let i = 0; i < samples; i += 1) floats[i] = view.getInt16(i * 2, true) / 32768;
+            const buffer = ctx.createBuffer(1, samples, 8000);
+            buffer.copyToChannel(floats, 0);
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(gain);
+            const start = Math.max(nextAt, ctx.currentTime + 0.02);
+            source.start(start);
+            nextAt = start + buffer.duration;
+            if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.12;
+          }
+          if (!ended || token !== liveToken || controller.signal.aborted) break;
+          await new Promise((resolve) => setTimeout(resolve, 800));
+        }
+      } catch (error) {
+        if (error?.name !== "AbortError") return;
+      }
     }
 
     async function readLive(id, token) {
@@ -1383,6 +1478,7 @@
           t: String(Date.now()),
         }), { signal: controller.signal, cache: "no-store" });
         if (!response.ok || !response.body) throw new Error("no picture");
+        void playLiveAudio(token);
         const reader = response.body.getReader();
         let buf = new Uint8Array(0);
         while (token === liveToken) {
