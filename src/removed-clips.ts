@@ -93,6 +93,7 @@ export function listedClips(outDir: string | undefined, now = new Date(), day?: 
       trigger: null,
       humanDetected: false,
       humanScore: 0,
+      audio: false,
       removed: true,
     });
   }

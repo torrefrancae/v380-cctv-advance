@@ -436,6 +436,20 @@
       line-height: 1.6;
       text-align: center;
     }
+    .tile .speaker {
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      width: 22px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.62);
+      color: #fff;
+    }
+    .tile .speaker svg { width: 14px; height: 14px; display: block; }
     .skel-tile {
       border-radius: 12px;
       background: linear-gradient(90deg, #e7e1d8 25%, #f7f1e7 37%, #e7e1d8 63%);
@@ -1918,6 +1932,26 @@
       document.querySelector("#shell").dataset.tile = state.tileSize;
     }
 
+    function speakerMark() {
+      const mark = el("span", "speaker");
+      mark.setAttribute("aria-label", "Sound");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const body = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      body.setAttribute("fill", "currentColor");
+      body.setAttribute("d", "M3 9h4l5-4v14l-5-4H3z");
+      const wave = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      wave.setAttribute("fill", "none");
+      wave.setAttribute("stroke", "currentColor");
+      wave.setAttribute("stroke-width", "2");
+      wave.setAttribute("stroke-linecap", "round");
+      wave.setAttribute("d", "M16 9.5a3.5 3.5 0 0 1 0 5");
+      svg.append(body, wave);
+      mark.append(svg);
+      return mark;
+    }
+
     function clipTile(clip) {
       const button = el("button", "tile");
       button.type = "button";
@@ -1937,6 +1971,7 @@
       if (clip.seconds) button.append(el("span", "len", duration(clip.seconds)));
       const clock = clockOf(clip.file);
       if (clock) button.append(el("span", "time", clock));
+      if (clip.audio) button.append(speakerMark());
       return button;
     }
 
