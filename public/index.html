@@ -280,6 +280,20 @@
     .split.layout-horizontal { grid-template-rows: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
     .split.layout-focus { grid-template-columns: minmax(0, 1fr) minmax(108px, 24%); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
     .split.layout-pair { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    @media (max-width: 799px) {
+      .lens { flex-direction: row; }
+      .lens-row { padding: 2px; grid-auto-columns: minmax(0, 1fr); }
+      .lens-row[aria-label="Layout"] { flex: 1; min-width: 0; }
+      .lens-row[aria-label="Lens"] { flex: none; grid-auto-columns: 40px; }
+      .lens button { min-height: 36px; padding: 0 2px; }
+      .lens-row[aria-label="Layout"] button { font-size: 0; }
+      .lens-row[aria-label="Layout"] button::after {
+        content: attr(data-short);
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .split { padding: 8px 8px 60px; }
+    }
     @media (min-width: 800px) {
       .lens { flex-direction: row; }
       .lens-row { flex: 1; }
@@ -1247,11 +1261,13 @@
       const layouts = el("div", "lens-row");
       layouts.setAttribute("role", "group");
       layouts.setAttribute("aria-label", "Layout");
-      for (const [id, label] of [["grid", "Grid"], ["vertical", "Vertical"], ["horizontal", "Horizontal"], ["focus", "Focus"], ["pair", "Pair"]]) {
+      for (const [id, label, short] of [["grid", "Grid", "Grid"], ["vertical", "Vertical", "Vert"], ["horizontal", "Horizontal", "Horiz"], ["focus", "Focus", "Focus"], ["pair", "Pair", "Pair"]]) {
         const button = el("button", "", label);
         button.type = "button";
         button.dataset.action = "layout";
         button.dataset.layout = id;
+        button.dataset.short = short;
+        button.setAttribute("aria-label", label);
         button.setAttribute("aria-pressed", lensPick === 0 && liveLayout === id ? "true" : "false");
         layouts.append(button);
       }
