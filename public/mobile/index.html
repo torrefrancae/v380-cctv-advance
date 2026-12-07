@@ -2459,6 +2459,7 @@
       foot.append(mediaBar(older, newer, download, remove));
       body.append(foot);
       overlay.append(body);
+      video.addEventListener("resize", scheduleClip);
       video.addEventListener("loadedmetadata", () => {
         if (state.overlay?.type !== "clip") return;
         clipLenses = lensBands(video.videoWidth, video.videoHeight);
@@ -2519,7 +2520,11 @@
     function drawClip() {
       clipPaint = 0;
       const video = document.querySelector("#player");
-      if (!video || !video.videoWidth || state.overlay?.type !== "clip") return;
+      if (!video || state.overlay?.type !== "clip") return;
+      if (!video.videoWidth) {
+        if (!video.error && !video.ended) scheduleClip();
+        return;
+      }
       const split = document.querySelector("#clip-split");
       if (split && !split.hidden) {
         split.querySelectorAll("canvas").forEach((pane, index) => drawPane(pane, video, index, clipLenses));
