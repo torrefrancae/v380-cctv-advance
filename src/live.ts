@@ -211,8 +211,9 @@ function pumpViewer(viewer: LiveViewer) {
 function broadcastJpeg(active: LiveHub, jpeg: Buffer) {
   active.lastJpeg = jpeg;
   for (const viewer of active.viewers) {
+    /* One frame waiting. A backlog is what makes the picture pause, then run fast. */
+    viewer.queue.length = 0;
     viewer.queue.push(jpeg);
-    if (viewer.queue.length > 2) viewer.queue.shift();
     pumpViewer(viewer);
   }
 }
@@ -222,10 +223,11 @@ function attachViewPublisher(child: ChildProcess, active: LiveHub) {
   child.stdout?.on("data", (chunk: Buffer) => {
     if (hub !== active) return;
     pending = Buffer.concat([pending, chunk]);
-    if (pending.length > 6_000_000) {
+    if (pending.length > 1_500_000) {
       const at = pending.lastIndexOf(SOI);
       pending = at >= 0 ? pending.subarray(at) : Buffer.alloc(0);
     }
+    let latest: Buffer | null = null;
     for (;;) {
       const start = pending.indexOf(SOI);
       if (start < 0) {
@@ -235,9 +237,10 @@ function attachViewPublisher(child: ChildProcess, active: LiveHub) {
       if (start > 0) pending = pending.subarray(start);
       const end = pending.indexOf(EOI, 2);
       if (end < 0) break;
-      broadcastJpeg(active, Buffer.from(pending.subarray(0, end + 2)));
+      latest = Buffer.from(pending.subarray(0, end + 2));
       pending = pending.subarray(end + 2);
     }
+    if (latest) broadcastJpeg(active, latest);
   });
 }
 
@@ -283,11 +286,15 @@ function attachMotionReader(child: ChildProcess, active: LiveHub, activeSession:
 function spawnViewFfmpeg(): ChildProcess {
   return spawn(ffmpegBin(), [
     "-hide_banner", "-loglevel", "error",
-    "-fflags", "nobuffer", "-flags", "low_delay",
+    /* Stamp frames when they arrive, so a stall does not play back as a fast burst. */
+    "-use_wallclock_as_timestamps", "1",
+    "-fflags", "nobuffer+discardcorrupt",
+    "-flags", "low_delay",
     "-probesize", "32", "-analyzeduration", "0",
     "-f", "hevc", "-i", "pipe:0",
     "-an", "-vf", "scale=640:-2,fps=8",
     "-q:v", "7",
+    "-fps_mode", "drop",
     "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
   ], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 }
