@@ -352,7 +352,7 @@ export class LiveRecorder {
       if (Date.now() >= this.armedUntil) return;
     }
     const pipe = this.audioInput();
-    if (!pipe || pipe.destroyed || pipe.writableLength > 256000) return;
+    if (!pipe || pipe.destroyed) return;
     pipe.write(chunk);
   }
 
