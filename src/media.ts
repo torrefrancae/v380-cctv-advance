@@ -5,6 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { appRoot, ffmpegBin } from "./app-root.js";
 import { readOriginMeta, type ClipOrigin, type LiveTrigger } from "./live-record.js";
+import { readCctvDay } from "./cctv-day.js";
 import { mp4Facts } from "./mp4-time.js";
 
 const CLIP = /^\d{4}-\d{2}-\d{2}\/\d{6}\.mp4$/;
@@ -90,6 +91,14 @@ export function pipeDownload(res: http.ServerResponse, file: string) {
   fs.createReadStream(file).pipe(res);
 }
 
+function wallSeconds(book: ReturnType<typeof readCctvDay>, file: string): number {
+  const entry = book.clips.find((clip) => clip.file === file || path.basename(clip.file) === path.basename(file));
+  if (!entry) return 0;
+  const ms = Date.parse(entry.endedAt) - Date.parse(entry.startedAt);
+  if (!Number.isFinite(ms) || ms < 500 || ms > 6 * 60 * 60 * 1000) return 0;
+  return ms / 1000;
+}
+
 export function listClips(outDir: string | undefined, day?: string): SavedClip[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
@@ -99,6 +108,7 @@ export function listClips(outDir: string | undefined, day?: string): SavedClip[]
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const folder = path.join(dir, date);
     if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue;
+    let book: ReturnType<typeof readCctvDay> | null = null;
     for (const name of fs.readdirSync(folder)) {
       if (!/^\d{6}\.mp4$/.test(name)) continue;
       const full = path.join(folder, name);
@@ -106,10 +116,17 @@ export function listClips(outDir: string | undefined, day?: string): SavedClip[]
       if (!stat.isFile() || stat.size <= 4096) continue;
       const meta = readOriginMeta(full);
       const facts = mp4Facts(full, stat.size, stat.mtimeMs);
+      const file = `${date}/${name}`;
+      let seconds = facts.seconds;
+      if (seconds < 1) {
+        book = book || readCctvDay(folder, date);
+        const fromWall = wallSeconds(book, file);
+        if (fromWall > 0) seconds = fromWall;
+      }
       clips.push({
-        file: `${date}/${name}`,
+        file,
         bytes: stat.size,
-        seconds: Math.round(facts.seconds),
+        seconds: Math.round(seconds),
         screens: screenViews(full),
         origin: meta.origin,
         trigger: meta.trigger,

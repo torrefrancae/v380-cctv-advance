@@ -2503,10 +2503,12 @@
     }
 
     function clipLength(video) {
-      /* The playing file reports a duration that grows with the stream. The saved length is the whole clip. */
+      /* A playing stream reports a duration that grows. The chart stays on the whole clip. */
       const clip = (state.clips || []).find((item) => item.file === state.overlay?.file);
       const saved = Number(clip && clip.seconds);
       if (Number.isFinite(saved) && saved > 0) return saved;
+      const last = clipGraph.length ? Number(clipGraph[clipGraph.length - 1].t) / 1000 : 0;
+      if (Number.isFinite(last) && last > 0) return last;
       if (video && Number.isFinite(video.duration) && video.duration > 0) return video.duration;
       return 0;
     }
