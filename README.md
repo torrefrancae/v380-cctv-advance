@@ -124,6 +124,28 @@ Marks on a video:
 
 **Download** and **Delete** act on the local copy only. **Keep local videos** defaults to 30 days. Clear the amount to keep everything. The camera SD card is not changed.
 
+### Opening a clip
+
+The picture should start while you are still looking at it, including clips copied off the camera months ago.
+
+Those older files are full-size HEVC (often 1920×3240, three lenses stacked) and the index sits at the **end** of the file. A player that waits to rebuild the whole clip before showing it will sit on "Preparing a copy…" for a long time, or never get there. Newer live recordings are already a small 640-wide picture with the index at the front, which is why they felt fine and the old ones did not.
+
+Opening a clip now does three things:
+
+1. The page sets the player straight to `GET /api/play` and starts as soon as the first decodable frame arrives. The note says **Starting playback.**
+2. That request makes one phone-sized H.264 copy (640 wide, two threads, a keyframe up front) and streams it. It does not run a second full-size encode beside the one you are watching, which was stalling the first frames.
+3. If the play runs to the end, the same bytes are rewritten into a fast-start file under `runtime/previews/`. The next open of that clip is a plain file read. A fragmented copy is never served that way: Chrome spends seconds on Range probes and the picture stays black.
+
+Sound is in the copy when the saved clip has a microphone track. The player starts muted so a phone can autoplay, then turns the sound on once the picture is moving.
+
+Check this from a phone-sized window with:
+
+```bash
+V380_E2E_URL=http://127.0.0.1:8787 node scripts/e2e-clip-preview.mjs
+```
+
+The script uses an iPhone 16 viewport (393×852, 3×) and opens the oldest saved clip and the newest, then prints how long until the picture is actually on screen.
+
 ## How it works
 
 ```mermaid
@@ -198,7 +220,8 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 | `src/face-shots.ts` | Face collections |
 | `src/face-scan.ts` | Scheduled and on-demand face scan |
 | `src/motion.ts` | Frame motion detector |
-| `src/media.ts` | Saved clips, download, playback |
+| `src/media.ts` | Saved clips and download |
+| `src/play.ts` | First-frame clip stream, then a fast-start copy |
 | `src/keep.ts` | Local keep limit |
 | `public/index.html` | The app UI |
 | `public/manifest.webmanifest` | Installable app name, icons, and start page |

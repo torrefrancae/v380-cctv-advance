@@ -8,7 +8,6 @@ import { appRoot, ffmpegBin } from "./app-root.js";
 import { pipeFile, resolveClip } from "./media.js";
 
 let active: { id: string; child: ChildProcess; done: boolean } | null = null;
-const progressiveJobs = new Map<string, Promise<void>>();
 
 function stopActive() {
   const running = active;
@@ -34,53 +33,26 @@ function isFragmentedMp4(file: string): boolean {
   }
 }
 
-function buildProgressive(source: string, dest: string): Promise<void> {
-  const existing = progressiveJobs.get(dest);
-  if (existing) return existing;
-  const job = new Promise<void>((resolve, reject) => {
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    const partial = `${dest}.fast.mp4`;
+function remuxFast(source: string, dest: string) {
+  const partial = `${dest}.fast.mp4`;
+  fs.rmSync(partial, { force: true });
+  const child = spawn(ffmpegBin(), [
+    "-y", "-hide_banner", "-loglevel", "error",
+    "-i", source,
+    "-c", "copy",
+    "-movflags", "+faststart",
+    partial,
+  ], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+  child.on("error", () => {
     fs.rmSync(partial, { force: true });
-    const child = spawn(ffmpegBin(), [
-      "-hide_banner", "-loglevel", "error",
-      "-i", source,
-      "-vf", "scale=640:-2",
-      "-c:a", "aac", "-b:a", "64k",
-      "-c:v", "libx264",
-      "-preset", "ultrafast",
-      "-crf", "28",
-      "-pix_fmt", "yuv420p",
-      "-movflags", "+faststart",
-      "-y",
-      partial,
-    ], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
-    let error = "";
-    child.stderr?.on("data", (chunk: Buffer) => {
-      error = (error + chunk.toString()).slice(-400);
-    });
-    child.on("error", (err) => {
-      fs.rmSync(partial, { force: true });
-      reject(err);
-    });
-    child.on("close", (code) => {
-      if (code === 0 && fs.existsSync(partial) && fs.statSync(partial).size > 4096) {
-        fs.renameSync(partial, dest);
-        resolve();
-        return;
-      }
-      fs.rmSync(partial, { force: true });
-      reject(new Error(error.trim() || "Could not build progressive preview"));
-    });
-  }).finally(() => {
-    progressiveJobs.delete(dest);
+    fs.rmSync(source, { force: true });
   });
-  progressiveJobs.set(dest, job);
-  return job;
-}
-
-function warmProgressive(full: string, dest: string) {
-  if (fs.existsSync(dest) && fs.statSync(dest).size > 4096 && !isFragmentedMp4(dest)) return;
-  void buildProgressive(full, dest).catch(() => undefined);
+  child.on("close", (code) => {
+    const ready = code === 0 && fs.existsSync(partial) && fs.statSync(partial).size > 4096 && !isFragmentedMp4(partial);
+    if (ready) fs.renameSync(partial, dest);
+    fs.rmSync(partial, { force: true });
+    fs.rmSync(source, { force: true });
+  });
 }
 
 export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: string | undefined, file: string, startSeconds = 0) {
@@ -93,35 +65,39 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
   const stat = fs.statSync(full);
   const id = previewId(full, stat);
   const dest = path.join(appRoot(), "runtime", "previews", `${id}.mp4`);
-  if (fs.existsSync(dest) && fs.statSync(dest).size > 4096) {
-    if (isFragmentedMp4(dest)) {
-      /* Old frag caches cause Range thrash — rebuild progressive and stream for now. */
-      fs.rmSync(dest, { force: true });
-      warmProgressive(full, dest);
-    } else {
-      pipeFile(req, res, dest);
-      return;
-    }
-  } else {
-    warmProgressive(full, dest);
+  if (fs.existsSync(dest) && fs.statSync(dest).size > 4096 && !isFragmentedMp4(dest)) {
+    pipeFile(req, res, dest);
+    return;
   }
+  if (fs.existsSync(dest)) fs.rmSync(dest, { force: true });
 
   const start = Number.isFinite(startSeconds) && startSeconds > 0.2 ? Math.min(startSeconds, 6 * 60 * 60) : 0;
   stopActive();
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const capturePath = `${dest}.capturing.mp4`;
+  fs.rmSync(capturePath, { force: true });
+  const capture = fs.createWriteStream(capturePath);
+  capture.on("error", () => undefined);
   const child = spawn(ffmpegBin(), [
     "-hide_banner", "-loglevel", "error",
-    "-fflags", "nobuffer",
+    "-probesize", "1048576",
+    "-analyzeduration", "0",
+    "-fflags", "nobuffer+genpts",
     ...(start ? ["-ss", start.toFixed(3)] : []),
     "-i", full,
-    "-vf", "scale=640:-2",
+    "-vf", "scale=640:-2:flags=fast_bilinear",
     "-c:a", "aac", "-b:a", "64k",
     "-c:v", "libx264",
     "-preset", "ultrafast",
     "-tune", "zerolatency",
+    "-threads", "2",
     "-crf", "28",
     "-pix_fmt", "yuv420p",
     "-g", "12",
+    "-x264-params", "keyint=12:min-keyint=1:scenecut=0",
+    "-flush_packets", "1",
+    "-muxdelay", "0",
+    "-muxpreload", "0",
     "-f", "mp4",
     "-movflags", "frag_keyframe+empty_moov+default_base_moof",
     "pipe:1",
@@ -129,12 +105,14 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
   const running = { id, child, done: false };
   active = running;
   const hub = new PassThrough();
-  child.stdout?.pipe(hub);
-  res.writeHead(200, {
-    "content-type": "video/mp4",
-    "cache-control": "no-store",
+  child.stdout?.on("error", () => {
+    if (!running.done) child.kill("SIGKILL");
   });
-  hub.pipe(res);
+  child.stdout?.pipe(hub);
+  hub.pipe(capture);
+  hub.on("error", () => {
+    if (!running.done) child.kill("SIGKILL");
+  });
   let error = "";
   child.stderr?.on("data", (chunk: Buffer) => {
     error = (error + chunk.toString()).slice(-400);
@@ -146,9 +124,28 @@ export function streamPlay(req: IncomingMessage, res: ServerResponse, outDir: st
     if (!res.writableEnded) res.end();
     if (code && code !== 0 && code !== 255 && error) console.error(error.trim());
   };
-  child.on("error", () => finish(1));
-  child.on("close", (code) => finish(code));
-  res.on("close", () => {
+  const stop = () => {
     if (!running.done) child.kill("SIGKILL");
+  };
+  child.on("error", () => finish(1));
+  /* One encode while the clip is open. A finished play is remuxed, not decoded again. */
+  child.on("close", (code) => {
+    finish(code);
+    capture.end(() => {
+      if (code === 0) remuxFast(capturePath, dest);
+      else fs.rmSync(capturePath, { force: true });
+    });
   });
+  res.on("close", stop);
+  res.on("error", stop);
+  try {
+    res.writeHead(200, {
+      "content-type": "video/mp4",
+      "cache-control": "no-store",
+    });
+    hub.pipe(res);
+  } catch {
+    stop();
+    finish(1);
+  }
 }

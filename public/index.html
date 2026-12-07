@@ -2266,9 +2266,13 @@
       video.id = "player";
       video.className = "clip-source";
       video.playsInline = true;
+      video.autoplay = true;
+      video.muted = true;
+      video.preload = "auto";
       video.setAttribute("playsinline", "");
       video.setAttribute("webkit-playsinline", "");
-      const note = el("p", "stage-note", "Preparing a copy this screen can play.");
+      video.setAttribute("autoplay", "");
+      const note = el("p", "stage-note", "Starting playback.");
       note.id = "play-note";
       stage.append(canvas, split, lenses, video, note);
       body.append(stage);
@@ -2292,7 +2296,8 @@
         if (!rect.width) return;
         const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
         const current = document.querySelector("#player");
-        if (current && Number.isFinite(current.duration)) current.currentTime = fraction * current.duration;
+        const length = clipLength(current);
+        if (current && canSeek(current) && length > 0) current.currentTime = fraction * length;
         drawClipMotion();
       };
       chart.addEventListener("pointerdown", (event) => {
@@ -2308,11 +2313,12 @@
       chart.addEventListener("pointercancel", () => { clipScrub = false; });
       chart.addEventListener("keydown", (event) => {
         const current = document.querySelector("#player");
-        if (!current || !Number.isFinite(current.duration)) return;
+        if (!current || !canSeek(current)) return;
         const step = event.key === "ArrowRight" ? 2 : event.key === "ArrowLeft" ? -2 : 0;
         if (!step) return;
         event.preventDefault();
-        current.currentTime = Math.min(current.duration, Math.max(0, current.currentTime + step));
+        const length = clipLength(current) || current.duration;
+        current.currentTime = Math.min(length, Math.max(0, current.currentTime + step));
       });
       const clock = el("span", "", "0:00 / 0:00");
       clock.id = "clip-time";
@@ -2370,7 +2376,7 @@
       });
       video.addEventListener("timeupdate", syncClipClock);
       video.addEventListener("seeked", scheduleClip);
-      void prepareClip(file);
+      startClip(file);
       void showMotion(file);
     }
 
@@ -2456,16 +2462,31 @@
       return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
     }
 
+    function clipLength(video) {
+      if (video && Number.isFinite(video.duration) && video.duration > 0) return video.duration;
+      const clip = (state.clips || []).find((item) => item.file === state.overlay?.file);
+      const seconds = Number(clip && clip.seconds);
+      return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+    }
+
+    function canSeek(video) {
+      try {
+        return Boolean(video && video.seekable && video.seekable.length);
+      } catch {
+        return false;
+      }
+    }
+
     function syncClipClock() {
       const video = document.querySelector("#player");
       const label = document.querySelector("#clip-time");
       const chart = document.querySelector("#clip-motion");
       if (!video) return;
-      if (label) label.textContent = clipClock(video.currentTime) + " / " + clipClock(video.duration);
+      const end = clipLength(video);
+      if (label) label.textContent = clipClock(video.currentTime) + " / " + clipClock(end);
       if (chart) {
         const now = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
-        const end = Number.isFinite(video.duration) ? Math.floor(video.duration) : 0;
-        chart.setAttribute("aria-valuemax", String(end));
+        chart.setAttribute("aria-valuemax", String(Math.floor(end)));
         chart.setAttribute("aria-valuenow", String(now));
       }
       drawClipMotion();
@@ -2484,7 +2505,7 @@
       }
       const ctx = canvas.getContext("2d");
       ctx.clearRect(0, 0, width, height);
-      const durationMs = video && Number.isFinite(video.duration) ? video.duration * 1000 : 0;
+      const durationMs = clipLength(video) * 1000;
       const span = durationMs > 0 ? durationMs : Math.max(1, Number(clipGraph[clipGraph.length - 1]?.t) || 1);
       const max = Math.max(1, ...clipGraph.map((point) => Number(point.p) || 0));
       const pad = 6 * dpr;
@@ -2546,38 +2567,39 @@
       }
     }
 
-    async function prepareClip(file) {
-      const gen = ++playGen;
-      busy(true);
-      try {
-        for (let i = 0; i < 40; i += 1) {
-          if (gen !== playGen || state.overlay?.file !== file) return;
-          const body = await json("/api/preview?" + new URLSearchParams({ file, outDir: state.outDir }));
-          if (gen !== playGen || state.overlay?.file !== file) return;
-          if (body.ready && body.url) {
-            const note = document.querySelector("#play-note");
-            const video = document.querySelector("#player");
-            if (note) note.hidden = true;
-            if (video) {
-              video.src = body.url;
-              video.play().catch(() => undefined);
-            }
-            return;
-          }
-          if (body.message) {
-            const note = document.querySelector("#play-note");
-            if (note) note.textContent = body.message;
-            return;
-          }
-        }
-        const note = document.querySelector("#play-note");
-        if (note) note.textContent = "This clip is taking too long to prepare.";
-      } catch (error) {
-        const note = document.querySelector("#play-note");
-        if (note) note.textContent = error.message;
-      } finally {
-        busy(false);
-      }
+    function startClip(file) {
+      const video = document.querySelector("#player");
+      const note = document.querySelector("#play-note");
+      if (!video) return;
+      const hide = () => {
+        if (state.overlay?.file !== file || !note) return;
+        note.hidden = true;
+      };
+      video.addEventListener("playing", hide, { once: true });
+      video.addEventListener("error", () => {
+        if (state.overlay?.file !== file || !note) return;
+        note.hidden = false;
+        note.textContent = "This clip could not be played.";
+      }, { once: true });
+      const slow = setTimeout(() => {
+        if (state.overlay?.file !== file || !note || note.hidden || !video.paused) return;
+        note.textContent = "This clip is taking too long to start.";
+      }, 12000);
+      video.addEventListener("playing", () => {
+        video.muted = false;
+        clearTimeout(slow);
+      }, { once: true });
+      const kick = () => {
+        if (state.overlay?.file !== file) return;
+        video.play().then(hide).catch(() => {
+          if (state.overlay?.file !== file || !note || !video.paused) return;
+          note.hidden = false;
+          note.textContent = "Tap Play to start.";
+        });
+      };
+      video.src = "/api/play?" + new URLSearchParams({ file, outDir: state.outDir });
+      kick();
+      video.addEventListener("loadeddata", kick, { once: true });
     }
 
     function paintStill() {
