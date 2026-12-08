@@ -166,20 +166,12 @@
       gap: 6px;
       z-index: 2;
     }
-    .sound {
-      position: absolute;
-      top: 12px;
-      right: 12px;
-      z-index: 2;
-      min-height: 28px;
-      padding: 0 12px;
-      border: 0;
-      border-radius: 999px;
-      background: rgba(0, 0, 0, 0.55);
-      color: #fff;
-      font: inherit;
-    }
-    .sound[aria-pressed="false"] { opacity: 0.55; }
+    .lens button.sound { display: grid; place-items: center; }
+    .lens button.sound svg { width: 20px; height: 20px; }
+    .lens button.sound .sound-slash { display: none; }
+    .lens button.sound[aria-pressed="false"] { opacity: 0.45; }
+    .lens button.sound[aria-pressed="false"] .sound-wave { display: none; }
+    .lens button.sound[aria-pressed="false"] .sound-slash { display: block; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -897,6 +889,7 @@
     let liveToken = 0;
     let liveStop = null;
     let liveSound = true;
+    let soundPost = null;
     let liveAudioStop = null;
     let liveAudioCtx = null;
     let liveGain = null;
@@ -1178,22 +1171,12 @@
       const badges = el("div", "badges");
       badges.id = "live-badges";
       stage.append(badges);
-      const sound = el("button", "sound", liveSound ? "Sound on" : "Sound off");
-      sound.type = "button";
-      sound.setAttribute("aria-pressed", liveSound ? "true" : "false");
-      sound.addEventListener("click", () => {
-        liveSound = !liveSound;
-        sound.textContent = liveSound ? "Sound on" : "Sound off";
-        sound.setAttribute("aria-pressed", liveSound ? "true" : "false");
-        if (liveGain) liveGain.gain.value = liveSound ? 1 : 0;
-        if (liveSound) liveAudioCtx?.resume();
-      });
-      stage.append(sound);
       const lens = el("div", "lens");
       lens.id = "lens";
       lens.hidden = true;
       stage.append(lens);
       main.append(stage);
+      paintLens();
       paintLiveNote();
       paintBadges();
       if (camera()) startStatusPoll();
@@ -1261,13 +1244,60 @@
       }
     }
 
+    function soundIcon() {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const body = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      body.setAttribute("fill", "currentColor");
+      body.setAttribute("d", "M3 9h4l5-4v14l-5-4H3z");
+      const wave = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      wave.setAttribute("class", "sound-wave");
+      wave.setAttribute("fill", "none");
+      wave.setAttribute("stroke", "currentColor");
+      wave.setAttribute("stroke-width", "2");
+      wave.setAttribute("stroke-linecap", "round");
+      wave.setAttribute("d", "M16 9.5a3.5 3.5 0 0 1 0 5");
+      const slash = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      slash.setAttribute("class", "sound-slash");
+      slash.setAttribute("fill", "none");
+      slash.setAttribute("stroke", "currentColor");
+      slash.setAttribute("stroke-width", "2");
+      slash.setAttribute("stroke-linecap", "round");
+      slash.setAttribute("d", "M6 18 L18 6");
+      svg.append(body, wave, slash);
+      return svg;
+    }
+
+    function soundButton() {
+      const sound = el("button", "sound");
+      sound.type = "button";
+      sound.id = "live-sound";
+      sound.dataset.action = "live-sound";
+      sound.setAttribute("aria-pressed", liveSound ? "true" : "false");
+      sound.setAttribute("aria-label", liveSound ? "Sound on" : "Sound off");
+      sound.append(soundIcon());
+      return sound;
+    }
+
     function paintLens(root, count) {
       const box = root || document.querySelector("#lens");
       const total = count || lensCount;
       if (!box) return;
+      const liveBar = box.id === "lens";
       if (total < 2) {
-        box.hidden = true;
+        if (!liveBar) {
+          box.hidden = true;
+          box.replaceChildren();
+          return;
+        }
+        box.hidden = false;
         box.replaceChildren();
+        const only = el("div", "lens-row");
+        only.setAttribute("role", "group");
+        only.setAttribute("aria-label", "Lens");
+        only.append(soundButton());
+        box.append(only);
         return;
       }
       box.hidden = false;
@@ -1298,6 +1328,7 @@
         button.setAttribute("aria-label", "Show lens " + i);
         picks.append(button);
       }
+      if (liveBar) picks.append(soundButton());
       box.append(picks);
     }
 
@@ -1655,6 +1686,53 @@
       startStatusPoll();
     }
 
+    function applyLiveSound(on) {
+      const next = Boolean(on);
+      const changed = next !== liveSound;
+      liveSound = next;
+      if (liveGain) liveGain.gain.value = liveSound ? 1 : 0;
+      if (liveSound && changed) liveAudioCtx?.resume();
+      const video = document.querySelector("#player");
+      if (video) video.muted = !liveSound;
+      const button = document.querySelector("#live-sound");
+      if (button) {
+        button.setAttribute("aria-pressed", liveSound ? "true" : "false");
+        button.setAttribute("aria-label", liveSound ? "Sound on" : "Sound off");
+      }
+    }
+
+    async function setLiveSound(on) {
+      const next = Boolean(on);
+      applyLiveSound(next);
+      const ticket = {};
+      soundPost = ticket;
+      try {
+        const body = await json("/api/live/sound", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ on: next }),
+        });
+        if (soundPost === ticket) applyLiveSound(body.on);
+      } catch (error) {
+        if (soundPost === ticket) {
+          applyLiveSound(!next);
+          toast(error.message);
+        }
+      } finally {
+        if (soundPost === ticket) soundPost = null;
+      }
+    }
+
+    function watchSound() {
+      const events = new EventSource("/api/events");
+      events.onmessage = (event) => {
+        let body;
+        try { body = JSON.parse(event.data); } catch { return; }
+        if (!body || body.type !== "live-sound" || soundPost) return;
+        applyLiveSound(Boolean(body.on));
+      };
+    }
+
     function startStatusPoll() {
       stopStatusPoll();
       const tick = async () => {
@@ -1662,6 +1740,7 @@
         try {
           state.status = await json("/api/status");
           paintBadges();
+          if (!soundPost && typeof state.status.liveSound === "boolean") applyLiveSound(state.status.liveSound);
           const human = Boolean(state.status.liveHumanDetected);
           if (human && !lastLiveHuman) playChime();
           lastLiveHuman = human;
@@ -2238,6 +2317,7 @@
     }
 
     function playChime() {
+      if (!liveSound) return;
       if (state.record && state.record.humanSoundEnabled === false) return;
       const audio = new Audio("/api/live/human-sound?v=" + Date.now());
       audio.volume = 0.7;
@@ -2696,7 +2776,7 @@
         note.textContent = "This clip is taking too long to start.";
       }, 12000);
       video.addEventListener("playing", () => {
-        video.muted = false;
+        video.muted = !liveSound;
         clearTimeout(slow);
       }, { once: true });
       const kick = () => {
@@ -3191,6 +3271,10 @@
         else video.pause();
         return;
       }
+      if (action === "live-sound") {
+        void setLiveSound(!liveSound);
+        return;
+      }
       if (action === "layout") {
         const name = target.dataset.layout;
         if (name !== "grid" && name !== "vertical" && name !== "horizontal" && name !== "focus" && name !== "pair") return;
@@ -3314,6 +3398,7 @@
     });
 
     async function boot() {
+      watchSound();
       try {
         const stored = localStorage.getItem("v380-mobile-camera");
         if (stored) state.cameraId = Number(stored);

@@ -23,6 +23,8 @@ export interface LiveSettings {
   faceScanIntervalMinutes: number;
   /** Only scan Screenshots (including 10s sub-stills) newer than this many hours. Default 3. */
   faceScanLookbackHours: number;
+  /** Shared live sound. Off silences every open browser and this computer's speakers. */
+  soundEnabled: boolean;
 }
 
 function settingsFile(): string {
@@ -57,6 +59,7 @@ export function defaultLiveSettings(): LiveSettings {
     faceScanEnabled: true,
     faceScanIntervalMinutes: 10,
     faceScanLookbackHours: 3,
+    soundEnabled: true,
   };
 }
 
@@ -104,6 +107,7 @@ export function readLiveSettings(): LiveSettings {
         1,
         168,
       ),
+      soundEnabled: typeof saved.soundEnabled === "boolean" ? saved.soundEnabled : defaults.soundEnabled,
     };
   } catch {
     return defaults;
@@ -158,6 +162,7 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     faceScanLookbackHours: patch.faceScanLookbackHours === undefined
       ? current.faceScanLookbackHours
       : clamp(patch.faceScanLookbackHours, current.faceScanLookbackHours, 1, 168),
+    soundEnabled: typeof patch.soundEnabled === "boolean" ? patch.soundEnabled : current.soundEnabled,
   };
   const dest = settingsFile();
   fs.mkdirSync(path.dirname(dest), { recursive: true });
