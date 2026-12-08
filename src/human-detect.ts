@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
+import { fileURLToPath } from "node:url";
 import { appRoot } from "./app-root.js";
 import { readLiveSettings } from "./live-settings.js";
 
@@ -22,6 +24,12 @@ let modelPromise: Promise<CocoModel> | null = null;
 let lastRunAt = 0;
 let lastResult: HumanDetectResult = { found: false, score: 0, ready: false };
 let inflight: Promise<HumanDetectResult> | null = null;
+let humanWorker: Worker | null = null;
+let humanJob = 0;
+const humanWait = new Map<number, {
+  resolve: (result: HumanDetectResult) => void;
+  reject: (error: Error) => void;
+}>();
 
 const MAX_WIDTH = 320;
 const MIN_GAP_MS = 1500;
@@ -53,6 +61,10 @@ async function loadModel(): Promise<CocoModel> {
   return model as CocoModel;
 }
 
+export function warmHumanModel(): Promise<void> {
+  return ensureModel().then(() => undefined);
+}
+
 function ensureModel(): Promise<CocoModel> {
   if (!modelPromise) {
     modelPromise = loadModel().catch((error) => {
@@ -63,12 +75,54 @@ function ensureModel(): Promise<CocoModel> {
   return modelPromise;
 }
 
+function startHumanWorker(): Worker {
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "human-worker.mjs");
+  const child = new Worker(file);
+  child.on("message", (message: HumanDetectResult & { id: number }) => {
+    const wait = humanWait.get(message.id);
+    if (!wait) return;
+    humanWait.delete(message.id);
+    if (message.error) {
+      wait.reject(new Error(message.error));
+      return;
+    }
+    wait.resolve({ found: Boolean(message.found), score: Number(message.score) || 0, ready: message.ready !== false });
+  });
+  const fail = (error: Error) => {
+    if (humanWorker === child) humanWorker = null;
+    for (const wait of humanWait.values()) wait.reject(error);
+    humanWait.clear();
+  };
+  child.on("error", fail);
+  child.on("exit", (code) => {
+    if (code) fail(new Error(`human worker exited ${code}`));
+    else if (humanWorker === child) humanWorker = null;
+  });
+  child.unref();
+  return child;
+}
+
+function humanWorkerHandle(): Worker {
+  if (!humanWorker) humanWorker = startHumanWorker();
+  return humanWorker;
+}
+
+/** Person check off the live thread. The model run is synchronous CPU work and was freezing the picture. */
+function scoreOnWorker(jpeg: Buffer, minScore: number): Promise<HumanDetectResult> {
+  const id = humanJob + 1;
+  humanJob = id;
+  const child = humanWorkerHandle();
+  const copy = new Uint8Array(jpeg);
+  return new Promise((resolve, reject) => {
+    humanWait.set(id, { resolve, reject });
+    child.postMessage({ id, jpeg: copy, minScore }, [copy.buffer]);
+  });
+}
+
 /** Warm the model after Live opens so the first motion hit is faster. */
 export function warmHumanDetect(): void {
   if (!readLiveSettings().humanDetectEnabled) return;
-  void ensureModel().catch((error) => {
-    logLine(`human-detect warm failed: ${error instanceof Error ? error.message : String(error)}`);
-  });
+  humanWorkerHandle().postMessage({ warm: true });
 }
 
 export function lastHumanDetect(): HumanDetectResult {
@@ -102,7 +156,7 @@ function jpegToRgbTensor(
   return tf.tensor3d(rgb, [height, width, 3]);
 }
 
-async function runDetect(jpegBuffer: Buffer, minScore: number): Promise<HumanDetectResult> {
+export async function scoreHumanJpeg(jpegBuffer: Buffer, minScore: number): Promise<HumanDetectResult> {
   const [model, tf, jpeg] = await Promise.all([
     ensureModel(),
     import("@tensorflow/tfjs"),
@@ -141,7 +195,7 @@ export async function detectHumanInJpeg(jpegBuffer: Buffer | null | undefined): 
   lastRunAt = now;
   inflight = (async () => {
     try {
-      lastResult = await runDetect(jpegBuffer, settings.humanDetectMinScore);
+      lastResult = await scoreOnWorker(jpegBuffer, settings.humanDetectMinScore);
       if (lastResult.found) logLine(`human-detect hit score=${lastResult.score}`);
       return lastResult;
     } catch (error) {
@@ -165,7 +219,7 @@ export async function detectHumanInJpegStrict(
   const floor = Number.isFinite(minScore) ? Number(minScore) : settings.humanDetectMinScore;
   if (!jpegBuffer?.length) return { found: false, score: 0, ready: Boolean(modelPromise) };
   try {
-    const result = await runDetect(jpegBuffer, floor);
+    const result = await scoreHumanJpeg(jpegBuffer, floor);
     if (result.found) logLine(`human-detect backfill hit score=${result.score}`);
     return result;
   } catch (error) {
