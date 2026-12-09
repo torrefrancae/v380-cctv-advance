@@ -759,6 +759,14 @@
     .media-actions { display: flex; align-items: center; gap: 8px; }
     .media-actions .step { margin-left: auto; display: flex; gap: 8px; }
     .media-actions .step > * { min-width: 96px; }
+    .media-actions button.sound {
+      flex-direction: row;
+      gap: 6px;
+      min-height: var(--tap);
+      padding: 0 8px;
+      color: #fff;
+    }
+    .media-actions button.sound .sound-num { font-size: 15px; }
     .dropup { position: relative; }
     .dropup-menu {
       position: absolute;
@@ -2575,7 +2583,7 @@
       }
     }
 
-    function mediaBar(older, newer, download, remove) {
+    function mediaBar(older, newer, download, remove, withSound) {
       const bar = el("div", "media-actions");
       const menu = el("div", "dropup-menu");
       menu.hidden = true;
@@ -2591,6 +2599,11 @@
       const drop = el("div", "dropup");
       drop.append(more, menu);
       bar.append(drop);
+      if (withSound) {
+        const vol = el("div", "vol");
+        vol.append(volumeButton("clip"), volumePop("clip"));
+        bar.append(vol);
+      }
       if (older || newer) {
         const step = el("div", "step");
         if (older) step.append(older);
@@ -2673,9 +2686,7 @@
       });
       const clock = el("span", "", "0:00 / 0:00");
       clock.id = "clip-time";
-      const vol = el("div", "vol");
-      vol.append(volumeButton("clip"), volumePop("clip"));
-      controls.append(vol, play, chart, clock);
+      controls.append(play, chart, clock);
       foot.append(controls);
       const motion = el("p", "hint");
       motion.id = "motion-note";
@@ -2697,7 +2708,7 @@
       const remove = el("button", "danger", "Delete");
       remove.type = "button";
       remove.dataset.action = "delete-view";
-      foot.append(mediaBar(older, newer, download, remove));
+      foot.append(mediaBar(older, newer, download, remove, true));
       body.append(foot);
       overlay.append(body);
       video.addEventListener("resize", scheduleClip);
