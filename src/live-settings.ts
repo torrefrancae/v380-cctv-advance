@@ -23,12 +23,20 @@ export interface LiveSettings {
   faceScanIntervalMinutes: number;
   /** Only scan Screenshots (including 10s sub-stills) newer than this many hours. Default 3. */
   faceScanLookbackHours: number;
-  /** Shared live sound. Off silences every open browser and this computer's speakers. */
-  soundEnabled: boolean;
+  /** Live microphone level, 0–100. Independent of clip playback. */
+  liveVolume: number;
+  /** Saved-clip playback level, 0–100. Independent of the live microphone. */
+  clipVolume: number;
 }
 
 function settingsFile(): string {
   return path.join(appRoot(), "runtime", "live.json");
+}
+
+function volume(value: unknown, fallback: number): number {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(100, Math.max(0, n));
 }
 
 function clamp(value: unknown, fallback: number, min: number, max: number): number {
@@ -59,14 +67,15 @@ export function defaultLiveSettings(): LiveSettings {
     faceScanEnabled: true,
     faceScanIntervalMinutes: 10,
     faceScanLookbackHours: 3,
-    soundEnabled: true,
+    liveVolume: 100,
+    clipVolume: 100,
   };
 }
 
 export function readLiveSettings(): LiveSettings {
   const defaults = defaultLiveSettings();
   try {
-    const saved = JSON.parse(fs.readFileSync(settingsFile(), "utf8")) as Partial<LiveSettings> & { record?: boolean };
+    const saved = JSON.parse(fs.readFileSync(settingsFile(), "utf8")) as Partial<LiveSettings> & { record?: boolean; soundEnabled?: boolean };
     return {
       mode: normalizeMode(saved.mode, saved.record),
       motionSensitivity: clamp(saved.motionSensitivity ?? defaults.motionSensitivity, defaults.motionSensitivity, 0, 100),
@@ -107,7 +116,12 @@ export function readLiveSettings(): LiveSettings {
         1,
         168,
       ),
-      soundEnabled: typeof saved.soundEnabled === "boolean" ? saved.soundEnabled : defaults.soundEnabled,
+      liveVolume: saved.liveVolume === undefined
+        ? (saved.soundEnabled === false ? 0 : defaults.liveVolume)
+        : volume(saved.liveVolume, defaults.liveVolume),
+      clipVolume: saved.clipVolume === undefined
+        ? defaults.clipVolume
+        : volume(saved.clipVolume, defaults.clipVolume),
     };
   } catch {
     return defaults;
@@ -162,7 +176,8 @@ export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boo
     faceScanLookbackHours: patch.faceScanLookbackHours === undefined
       ? current.faceScanLookbackHours
       : clamp(patch.faceScanLookbackHours, current.faceScanLookbackHours, 1, 168),
-    soundEnabled: typeof patch.soundEnabled === "boolean" ? patch.soundEnabled : current.soundEnabled,
+    liveVolume: patch.liveVolume === undefined ? current.liveVolume : volume(patch.liveVolume, current.liveVolume),
+    clipVolume: patch.clipVolume === undefined ? current.clipVolume : volume(patch.clipVolume, current.clipVolume),
   };
   const dest = settingsFile();
   fs.mkdirSync(path.dirname(dest), { recursive: true });

@@ -166,12 +166,31 @@
       gap: 6px;
       z-index: 2;
     }
-    .lens button.sound { display: grid; place-items: center; }
-    .lens button.sound svg { width: 20px; height: 20px; }
-    .lens button.sound .sound-slash { display: none; }
-    .lens button.sound[aria-pressed="false"] { opacity: 0.45; }
-    .lens button.sound[aria-pressed="false"] .sound-wave { display: none; }
-    .lens button.sound[aria-pressed="false"] .sound-slash { display: block; }
+    button.sound { display: grid; place-items: center; }
+    button.sound svg { width: 20px; height: 20px; }
+    button.sound .sound-slash { display: none; }
+    button.sound[data-level="0"] { opacity: 0.55; }
+    button.sound[data-level="0"] .sound-slash { display: block; }
+    .vol { position: relative; flex: none; }
+    .vol-pop {
+      position: absolute;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 188px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.9);
+      color: #fff;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    .vol-pop[hidden] { display: none !important; }
+    .vol-pop input[type="range"] { flex: 1; width: 100%; margin: 0; accent-color: #fff; }
+    .vol-pop span { width: 2.6em; text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .lens > .vol-pop { right: 0; bottom: calc(100% + 8px); }
+    .vol > .vol-pop { left: 0; bottom: calc(100% + 8px); }
+    .clip-controls button.sound { width: 44px; min-height: 44px; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -888,8 +907,10 @@
     let toastTimer = 0;
     let liveToken = 0;
     let liveStop = null;
-    let liveSound = true;
-    let soundPost = null;
+    let liveVolume = 100;
+    let clipVolume = 100;
+    let soundPost = { live: null, clip: null };
+    const volumeTimers = { live: 0, clip: 0 };
     let liveAudioStop = null;
     let liveAudioCtx = null;
     let liveGain = null;
@@ -1065,6 +1086,8 @@
         faceScanLookbackHours: body.faceScanLookbackHours,
         humanSoundCustom: body.humanSoundCustom,
       };
+      if (typeof body.liveVolume === "number") applyLiveVolume(body.liveVolume);
+      if (typeof body.clipVolume === "number") applyClipVolume(body.clipVolume);
     }
 
     function setTab(name, push) {
@@ -1269,15 +1292,77 @@
       return svg;
     }
 
-    function soundButton() {
+    function musicIcon() {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      const note = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      note.setAttribute("fill", "currentColor");
+      note.setAttribute("d", "M9 17.5a2.5 2.5 0 1 1-2-2.45V6.2L18 4v8.3a2.5 2.5 0 1 1-2-2.45V6.4L9 8v9.5z");
+      const slash = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      slash.setAttribute("class", "sound-slash");
+      slash.setAttribute("fill", "none");
+      slash.setAttribute("stroke", "currentColor");
+      slash.setAttribute("stroke-width", "2");
+      slash.setAttribute("stroke-linecap", "round");
+      slash.setAttribute("d", "M5 19 L19 5");
+      svg.append(note, slash);
+      return svg;
+    }
+
+    function volumeClamp(value) {
+      const n = Math.round(Number(value));
+      if (!Number.isFinite(n)) return 100;
+      return Math.max(0, Math.min(100, n));
+    }
+
+    function volumeButton(kind) {
+      const level = kind === "live" ? liveVolume : clipVolume;
       const sound = el("button", "sound");
       sound.type = "button";
-      sound.id = "live-sound";
-      sound.dataset.action = "live-sound";
-      sound.setAttribute("aria-pressed", liveSound ? "true" : "false");
-      sound.setAttribute("aria-label", liveSound ? "Sound on" : "Sound off");
-      sound.append(soundIcon());
+      sound.id = kind === "live" ? "live-sound" : "clip-sound";
+      sound.dataset.action = kind === "live" ? "live-sound" : "clip-sound";
+      sound.dataset.level = level === 0 ? "0" : "1";
+      sound.setAttribute("aria-expanded", "false");
+      sound.setAttribute("aria-label", (kind === "live" ? "Live volume " : "Video volume ") + level);
+      sound.append(kind === "live" ? soundIcon() : musicIcon());
       return sound;
+    }
+
+    function volumePop(kind) {
+      const pop = el("div", "vol-pop");
+      pop.hidden = true;
+      const range = el("input");
+      range.type = "range";
+      range.min = "0";
+      range.max = "100";
+      range.step = "1";
+      range.id = kind === "live" ? "live-volume" : "clip-volume";
+      range.value = String(kind === "live" ? liveVolume : clipVolume);
+      range.setAttribute("aria-label", kind === "live" ? "Live volume" : "Video volume");
+      const num = el("span", "", range.value);
+      const preview = () => {
+        const level = volumeClamp(range.value);
+        num.textContent = String(level);
+        if (kind === "live") applyLiveVolume(level);
+        else applyClipVolume(level);
+        queueVolume(kind, level);
+      };
+      range.addEventListener("input", preview);
+      range.addEventListener("change", () => {
+        clearTimeout(volumeTimers[kind]);
+        const level = volumeClamp(range.value);
+        num.textContent = String(level);
+        if (kind === "live") applyLiveVolume(level);
+        else applyClipVolume(level);
+        void postVolume(kind, level);
+      });
+      pop.append(range, num);
+      return pop;
+    }
+
+    function soundButton() {
+      return volumeButton("live");
     }
 
     function paintLens(root, count) {
@@ -1297,7 +1382,7 @@
         only.setAttribute("role", "group");
         only.setAttribute("aria-label", "Lens");
         only.append(soundButton());
-        box.append(only);
+        box.append(only, volumePop("live"));
         return;
       }
       box.hidden = false;
@@ -1330,6 +1415,7 @@
       }
       if (liveBar) picks.append(soundButton());
       box.append(picks);
+      if (liveBar) box.append(volumePop("live"));
     }
 
     function placePanes(split) {
@@ -1509,7 +1595,7 @@
         ctx = new AudioContext();
         liveAudioCtx = ctx;
         const gain = ctx.createGain();
-        gain.gain.value = liveSound ? 1 : 0;
+        gain.gain.value = liveVolume / 100;
         gain.connect(ctx.destination);
         liveGain = gain;
         await ctx.resume();
@@ -1686,41 +1772,91 @@
       startStatusPoll();
     }
 
-    function applyLiveSound(on) {
-      const next = Boolean(on);
-      const changed = next !== liveSound;
-      liveSound = next;
-      if (liveGain) liveGain.gain.value = liveSound ? 1 : 0;
-      if (liveSound && changed) liveAudioCtx?.resume();
-      const video = document.querySelector("#player");
-      if (video) video.muted = !liveSound;
-      const button = document.querySelector("#live-sound");
-      if (button) {
-        button.setAttribute("aria-pressed", liveSound ? "true" : "false");
-        button.setAttribute("aria-label", liveSound ? "Sound on" : "Sound off");
+    function paintVolumeControl(button, level, label) {
+      if (!button) return;
+      button.dataset.level = level === 0 ? "0" : "1";
+      button.setAttribute("aria-label", label + " " + level);
+    }
+
+    function applyLiveVolume(value) {
+      const next = volumeClamp(value);
+      const changed = next !== liveVolume;
+      liveVolume = next;
+      if (liveGain) liveGain.gain.value = liveVolume / 100;
+      if (liveVolume > 0 && changed) liveAudioCtx?.resume();
+      paintVolumeControl(document.querySelector("#live-sound"), liveVolume, "Live volume");
+      const range = document.querySelector("#live-volume");
+      if (range && document.activeElement !== range) {
+        range.value = String(liveVolume);
+        const num = range.parentElement && range.parentElement.querySelector("span");
+        if (num) num.textContent = String(liveVolume);
       }
     }
 
-    async function setLiveSound(on) {
-      const next = Boolean(on);
-      applyLiveSound(next);
+    function applyClipVolume(value) {
+      clipVolume = volumeClamp(value);
+      const video = document.querySelector("#player");
+      if (video) {
+        video.volume = clipVolume / 100;
+        video.muted = clipVolume === 0;
+      }
+      paintVolumeControl(document.querySelector("#clip-sound"), clipVolume, "Video volume");
+      const range = document.querySelector("#clip-volume");
+      if (range && document.activeElement !== range) {
+        range.value = String(clipVolume);
+        const num = range.parentElement && range.parentElement.querySelector("span");
+        if (num) num.textContent = String(clipVolume);
+      }
+    }
+
+    function queueVolume(kind, level) {
+      if (!soundPost[kind]) soundPost[kind] = {};
+      clearTimeout(volumeTimers[kind]);
+      volumeTimers[kind] = setTimeout(() => { void postVolume(kind, level); }, 150);
+    }
+
+    async function postVolume(kind, level) {
       const ticket = {};
-      soundPost = ticket;
+      soundPost[kind] = ticket;
       try {
-        const body = await json("/api/live/sound", {
+        const body = await json(kind === "live" ? "/api/live/sound" : "/api/clip/sound", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ on: next }),
+          body: JSON.stringify({ volume: level }),
         });
-        if (soundPost === ticket) applyLiveSound(body.on);
+        if (soundPost[kind] !== ticket) return;
+        if (kind === "live") applyLiveVolume(body.volume);
+        else applyClipVolume(body.volume);
       } catch (error) {
-        if (soundPost === ticket) {
-          applyLiveSound(!next);
-          toast(error.message);
-        }
+        if (soundPost[kind] === ticket) toast(error.message);
       } finally {
-        if (soundPost === ticket) soundPost = null;
+        if (soundPost[kind] === ticket) soundPost[kind] = null;
       }
+    }
+
+    function closeVolumePops() {
+      for (const pop of document.querySelectorAll(".vol-pop")) pop.hidden = true;
+      for (const button of document.querySelectorAll("#live-sound, #clip-sound")) {
+        button.setAttribute("aria-expanded", "false");
+      }
+    }
+
+    function toggleVolumePop(kind) {
+      const button = document.querySelector(kind === "live" ? "#live-sound" : "#clip-sound");
+      const pop = kind === "live"
+        ? document.querySelector("#lens > .vol-pop")
+        : button && button.parentElement.querySelector(".vol-pop");
+      if (!pop || !button) return;
+      const willOpen = pop.hidden;
+      closeVolumePops();
+      if (!willOpen) return;
+      const level = kind === "live" ? liveVolume : clipVolume;
+      const range = pop.querySelector("input");
+      const num = pop.querySelector("span");
+      if (range) range.value = String(level);
+      if (num) num.textContent = String(level);
+      pop.hidden = false;
+      button.setAttribute("aria-expanded", "true");
     }
 
     function watchSound() {
@@ -1728,8 +1864,9 @@
       events.onmessage = (event) => {
         let body;
         try { body = JSON.parse(event.data); } catch { return; }
-        if (!body || body.type !== "live-sound" || soundPost) return;
-        applyLiveSound(Boolean(body.on));
+        if (!body) return;
+        if (body.type === "live-sound" && !soundPost.live) applyLiveVolume(body.volume);
+        if (body.type === "clip-sound" && !soundPost.clip) applyClipVolume(body.volume);
       };
     }
 
@@ -1740,7 +1877,8 @@
         try {
           state.status = await json("/api/status");
           paintBadges();
-          if (!soundPost && typeof state.status.liveSound === "boolean") applyLiveSound(state.status.liveSound);
+          if (!soundPost.live && typeof state.status.liveVolume === "number") applyLiveVolume(state.status.liveVolume);
+          if (!soundPost.clip && typeof state.status.clipVolume === "number") applyClipVolume(state.status.clipVolume);
           const human = Boolean(state.status.liveHumanDetected);
           if (human && !lastLiveHuman) playChime();
           lastLiveHuman = human;
@@ -2317,10 +2455,10 @@
     }
 
     function playChime() {
-      if (!liveSound) return;
+      if (liveVolume <= 0) return;
       if (state.record && state.record.humanSoundEnabled === false) return;
       const audio = new Audio("/api/live/human-sound?v=" + Date.now());
-      audio.volume = 0.7;
+      audio.volume = liveVolume / 100;
       audio.play().catch(() => undefined);
     }
 
@@ -2514,7 +2652,9 @@
       });
       const clock = el("span", "", "0:00 / 0:00");
       clock.id = "clip-time";
-      controls.append(play, chart, clock);
+      const vol = el("div", "vol");
+      vol.append(volumeButton("clip"), volumePop("clip"));
+      controls.append(vol, play, chart, clock);
       foot.append(controls);
       const motion = el("p", "hint");
       motion.id = "motion-note";
@@ -2776,7 +2916,7 @@
         note.textContent = "This clip is taking too long to start.";
       }, 12000);
       video.addEventListener("playing", () => {
-        video.muted = !liveSound;
+        applyClipVolume(clipVolume);
         clearTimeout(slow);
       }, { once: true });
       const kick = () => {
@@ -2982,6 +3122,7 @@
     }
 
     document.addEventListener("click", async (event) => {
+      if (!event.target.closest(".vol-pop, #live-sound, #clip-sound")) closeVolumePops();
       const toggle = event.target.closest("[data-action='more-actions']");
       if (!toggle) closeDropups();
       const target = event.target.closest("[data-action]");
@@ -3272,7 +3413,11 @@
         return;
       }
       if (action === "live-sound") {
-        void setLiveSound(!liveSound);
+        toggleVolumePop("live");
+        return;
+      }
+      if (action === "clip-sound") {
+        toggleVolumePop("clip");
         return;
       }
       if (action === "layout") {

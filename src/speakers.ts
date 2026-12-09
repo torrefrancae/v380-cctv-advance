@@ -20,12 +20,11 @@ function seat(): { uid: string; env: NodeJS.ProcessEnv } | null {
   return null;
 }
 
-/** Mute or unmute the speakers on this computer. Other browsers follow the same switch. */
-export function setMachineSpeakers(on: boolean): void {
+/** Clear a sink mute left by the old shared switch. Live and clip levels stay in the page. */
+export function unmuteMachineSpeakers(): void {
   if (process.platform === "win32") return;
   const audio = seat();
   if (!audio) return;
-  const mute = on ? "0" : "1";
   const run = (command: string, args: string[], env: NodeJS.ProcessEnv) => {
     execFile(command, args, { env, timeout: 4000 }, () => undefined);
   };
@@ -33,9 +32,9 @@ export function setMachineSpeakers(on: boolean): void {
     execFile("id", ["-nu", audio.uid], { timeout: 2000 }, (error, stdout) => {
       const name = String(stdout || "").trim();
       if (error || !name) return;
-      run("runuser", ["-u", name, "--", "env", `XDG_RUNTIME_DIR=${audio.env.XDG_RUNTIME_DIR}`, "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", mute], process.env);
+      run("runuser", ["-u", name, "--", "env", `XDG_RUNTIME_DIR=${audio.env.XDG_RUNTIME_DIR}`, "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], process.env);
     });
     return;
   }
-  run("wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", mute], audio.env);
+  run("wpctl", ["set-mute", "@DEFAULT_AUDIO_SINK@", "0"], audio.env);
 }
