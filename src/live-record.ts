@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Writable } from "node:stream";
 import { ffmpegBin } from "./app-root.js";
 import { appendCctvClip, type CctvMotionPoint } from "./cctv-day.js";
-import { LIVE_SEGMENT_SECONDS, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
+import { LIVE_SEGMENT_SECONDS, personBadgeMs, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 
 const GRAPH_MIN_GAP_MS = 200;
 const GRAPH_MAX_POINTS = 3600;
@@ -154,6 +154,8 @@ export class LiveRecorder {
   private lastGraphAt = 0;
   private humanHit = false;
   private humanScore = 0;
+  private humanSeenAt = 0;
+  private quietTimer: ReturnType<typeof setInterval> | null = null;
   private humanKeep = false;
   /** Relative group folder for stills in this burst, e.g. 2026-12-04/humans/002200 */
   private humanGroupRel: string | null = null;
@@ -162,7 +164,20 @@ export class LiveRecorder {
   constructor(private readonly outDir: string, mode: LiveRecordMode = "always") {
     this.applyMotionRules();
     this.setMode(mode);
+    this.quietTimer = setInterval(() => this.releaseQuietSegment(), 1000);
+    this.quietTimer.unref();
     active = this;
+  }
+
+  /** Person badge only. A kept clip can outlive the sighting. */
+  private personVisible(): boolean {
+    return this.humanHit && this.humanSeenAt > 0 && Date.now() - this.humanSeenAt <= personBadgeMs();
+  }
+
+  clearHumanVisible(): void {
+    this.humanHit = false;
+    this.humanScore = 0;
+    this.humanSeenAt = 0;
   }
 
   applyMotionRules() {
@@ -198,12 +213,13 @@ export class LiveRecorder {
   /** Person found on a motion frame — keep the clip and qualify immediately. */
   confirmHuman(score = 0) {
     if (this.closed || this.mode !== "motion") return;
-    if (this.humanKeep) {
-      this.humanScore = Math.max(this.humanScore, Math.round(Math.max(0, Math.min(1, Number(score) || 0)) * 1000) / 1000);
-      return;
-    }
     const amount = Math.max(0, Math.min(1, Number(score) || 0));
     this.humanHit = true;
+    this.humanSeenAt = Date.now();
+    if (this.humanKeep) {
+      this.humanScore = Math.max(this.humanScore, Math.round(amount * 1000) / 1000);
+      return;
+    }
     this.humanScore = Math.round(amount * 1000) / 1000;
     this.humanKeep = true;
     this.motionNow = true;
@@ -228,6 +244,7 @@ export class LiveRecorder {
       this.lastQualifyAt = 0;
       this.humanHit = false;
       this.humanScore = 0;
+      this.humanSeenAt = 0;
       this.humanKeep = false;
       this.humanGroupRel = null;
       this.lastHumanScanAt = 0;
@@ -283,8 +300,8 @@ export class LiveRecorder {
         motionPercent: this.motionPercent,
         motionQualified: false,
         motionQualifiedSeconds: qualifiedSeconds,
-        humanDetected: this.humanHit,
-        humanScore: this.humanScore,
+        humanDetected: this.personVisible(),
+        humanScore: this.personVisible() ? this.humanScore : 0,
       };
     }
     let bytes = 0;
@@ -305,9 +322,17 @@ export class LiveRecorder {
       motionPercent: this.motionPercent,
       motionQualified,
       motionQualifiedSeconds: qualifiedSeconds,
-      humanDetected: this.humanHit,
-      humanScore: this.humanScore,
+      humanDetected: this.personVisible(),
+      humanScore: this.personVisible() ? this.humanScore : 0,
     };
+  }
+
+  private releaseQuietSegment() {
+    if (this.closed || this.mode !== "motion" || !this.child) return;
+    if (Date.now() < this.armedUntil) return;
+    this.motionNow = false;
+    this.lastQualifyAt = 0;
+    this.rotating = this.rotating.then(() => this.closeSegment());
   }
 
   write(chunk: Buffer) {
@@ -317,11 +342,7 @@ export class LiveRecorder {
       this.pushPreroll(chunk);
       const now = Date.now();
       if (now >= this.armedUntil) {
-        this.motionNow = false;
-        this.lastQualifyAt = 0;
-        if (this.child) {
-          this.rotating = this.rotating.then(() => this.closeSegment());
-        }
+        this.releaseQuietSegment();
         return;
       }
     }
@@ -358,6 +379,8 @@ export class LiveRecorder {
 
   async stop() {
     this.closed = true;
+    if (this.quietTimer) clearInterval(this.quietTimer);
+    this.quietTimer = null;
     this.armedUntil = 0;
     this.motionNow = false;
     await this.rotating;
@@ -488,6 +511,7 @@ export class LiveRecorder {
     this.lastQualifyAt = 0;
     this.humanHit = false;
     this.humanScore = 0;
+    this.humanSeenAt = 0;
     this.humanKeep = false;
     this.humanGroupRel = null;
     this.lastHumanScanAt = 0;

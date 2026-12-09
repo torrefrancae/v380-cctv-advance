@@ -254,7 +254,11 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
   const jpeg = active.lastJpeg;
   if (!jpeg?.length) return;
   void detectHumanInJpeg(jpeg).then((result) => {
-    if (!result.found || hub !== active) return;
+    if (hub !== active) return;
+    if (!result.found) {
+      recorder.clearHumanVisible();
+      return;
+    }
     recorder.confirmHuman(result.score);
     const outDir = active.outDir || activeSession.outDir;
     if (!outDir) return;
