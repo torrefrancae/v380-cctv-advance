@@ -136,7 +136,7 @@ Opening a clip now does three things:
 2. That request makes one phone-sized H.264 copy (640 wide, two threads, a keyframe up front) and streams it as fast as those two threads can go. Holding the file read to playback speed kept the first frames of a full-size old clip off the wire for more than a second, so the picture looked stuck. The next open stops that encode. It does not run a second full-size encode beside the one you are watching.
 3. If the play runs to the end, the same bytes are rewritten into a fast-start file under `runtime/previews/`. The next open of that clip is a plain file read. A fragmented copy is never served that way: Chrome spends seconds on Range probes and the picture stays black.
 
-Sound is in the copy when the saved clip has a microphone track. The player starts muted so a phone can autoplay, then turns the sound on once the picture is moving.
+Sound is in the copy when the saved clip has a microphone track. The player starts muted so a phone can autoplay, then follows the video volume. That 0–100 level is separate from the live microphone volume.
 
 Check this from a phone-sized window with:
 

@@ -25,7 +25,7 @@ import { streamLiveAudio } from "./live-audio.js";
 import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, stopLive, streamLive } from "./live.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
-import { setMachineSpeakers } from "./speakers.js";
+import { unmuteMachineSpeakers } from "./speakers.js";
 import { ensureThumb } from "./thumb.js";
 import { streamPlay } from "./play.js";
 import { forgetCamera, rememberCamera, savedCamera, savedCameras, savedIds } from "./saved-cameras.js";
@@ -70,7 +70,7 @@ function send(res: http.ServerResponse, status: number, body: unknown) {
   res.end(json);
 }
 
-function emit(event: SyncEvent | { type: "error"; message: string } | { type: "idle" } | { type: "paused" } | { type: "live-saved"; file: string; trigger?: "always" | "motion" } | { type: "live-sound"; on: boolean } | { type: "log"; message: string }) {
+function emit(event: SyncEvent | { type: "error"; message: string } | { type: "idle" } | { type: "paused" } | { type: "live-saved"; file: string; trigger?: "always" | "motion" } | { type: "live-sound"; volume: number } | { type: "clip-sound"; volume: number } | { type: "log"; message: string }) {
   if (event.type === "focus") {
     activeFile = event.file;
     activeBytes = 0;
@@ -547,7 +547,8 @@ const handleRequest: http.RequestListener = async (req, res) => {
         liveFaceScanEnabled: readLiveSettings().faceScanEnabled,
         liveFaceScanIntervalMinutes: readLiveSettings().faceScanIntervalMinutes,
         liveFaceScanLookbackHours: readLiveSettings().faceScanLookbackHours,
-        liveSound: readLiveSettings().soundEnabled,
+        liveVolume: readLiveSettings().liveVolume,
+        clipVolume: readLiveSettings().clipVolume,
         liveFaceScan: faceScanStatus(),
         liveHumanDetected: live.humanDetected || liveHumanDetect().found,
         liveHumanScore: Math.max(live.humanScore || 0, liveHumanDetect().score || 0),
@@ -661,6 +662,8 @@ const handleRequest: http.RequestListener = async (req, res) => {
         humanSoundCustom: resolveHumanSoundPath().custom,
         segmentSeconds: LIVE_SEGMENT_SECONDS,
         faceScan: faceScanStatus(),
+        liveVolume: settings.liveVolume,
+        clipVolume: settings.clipVolume,
       });
       return;
     }
@@ -693,13 +696,15 @@ const handleRequest: http.RequestListener = async (req, res) => {
       send(res, 200, { ok: true, custom: false });
       return;
     }
-    if (req.method === "POST" && url.pathname === "/api/live/sound") {
-      const body = await readJson(req) as { on?: boolean };
-      if (typeof body.on !== "boolean") throw new Error("Send on true or false");
-      const saved = writeLiveSettings({ soundEnabled: body.on });
-      setMachineSpeakers(saved.soundEnabled);
-      emit({ type: "live-sound", on: saved.soundEnabled });
-      send(res, 200, { ok: true, on: saved.soundEnabled });
+    if (req.method === "POST" && (url.pathname === "/api/live/sound" || url.pathname === "/api/clip/sound")) {
+      const body = await readJson(req) as { volume?: unknown };
+      const level = Math.round(Number(body.volume));
+      if (!Number.isFinite(level) || level < 0 || level > 100) throw new Error("Send volume from 0 to 100");
+      const clip = url.pathname === "/api/clip/sound";
+      const saved = writeLiveSettings(clip ? { clipVolume: level } : { liveVolume: level });
+      const volume = clip ? saved.clipVolume : saved.liveVolume;
+      emit(clip ? { type: "clip-sound", volume } : { type: "live-sound", volume });
+      send(res, 200, { ok: true, volume });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/live/record") {
@@ -905,7 +910,7 @@ server.listen(port, "0.0.0.0", () => {
   sweep.unref();
   startFaceScanScheduler();
   if (readLiveSettings().faceScanEnabled) warmFaceDetect();
-  setMachineSpeakers(readLiveSettings().soundEnabled);
+  unmuteMachineSpeakers();
   const restart = setTimeout(() => {
     restarting = true;
     active?.abort();
