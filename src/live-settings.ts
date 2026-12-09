@@ -132,6 +132,12 @@ export function isLiveRecordEnabled(): boolean {
   return readLiveSettings().mode !== "off";
 }
 
+/** How long a person badge stays up without a new sighting. Two scan gaps, at least 8s. */
+export function personBadgeMs(intervalSeconds?: number): number {
+  const seconds = intervalSeconds ?? readLiveSettings().humanDetectIntervalSeconds;
+  return Math.max(8, seconds) * 2 * 1000;
+}
+
 export function writeLiveSettings(patch: Partial<LiveSettings> & { enabled?: boolean; record?: boolean }): LiveSettings {
   const current = readLiveSettings();
   let mode = current.mode;

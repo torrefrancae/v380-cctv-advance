@@ -3,12 +3,14 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { appRoot } from "./app-root.js";
-import { readLiveSettings } from "./live-settings.js";
+import { personBadgeMs, readLiveSettings } from "./live-settings.js";
 
 export interface HumanDetectResult {
   found: boolean;
   score: number;
   ready: boolean;
+  /** When this result was produced. A person hit older than the badge window is not current. */
+  at?: number;
   error?: string;
 }
 
@@ -125,8 +127,16 @@ export function warmHumanDetect(): void {
   humanWorkerHandle().postMessage({ warm: true });
 }
 
+function currentResult(result: HumanDetectResult): HumanDetectResult {
+  if (!result.found) return result;
+  if (!result.at || Date.now() - result.at > personBadgeMs()) {
+    return { ...result, found: false, score: 0 };
+  }
+  return result;
+}
+
 export function lastHumanDetect(): HumanDetectResult {
-  return lastResult;
+  return currentResult(lastResult);
 }
 
 function jpegToRgbTensor(
@@ -195,7 +205,7 @@ export async function detectHumanInJpeg(jpegBuffer: Buffer | null | undefined): 
   lastRunAt = now;
   inflight = (async () => {
     try {
-      lastResult = await scoreOnWorker(jpegBuffer, settings.humanDetectMinScore);
+      lastResult = { ...await scoreOnWorker(jpegBuffer, settings.humanDetectMinScore), at: Date.now() };
       if (lastResult.found) logLine(`human-detect hit score=${lastResult.score}`);
       return lastResult;
     } catch (error) {
