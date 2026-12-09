@@ -166,8 +166,26 @@
       gap: 6px;
       z-index: 2;
     }
-    button.sound { display: grid; place-items: center; }
+    button.sound {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      line-height: 1;
+    }
     button.sound svg { width: 20px; height: 20px; }
+    button.sound .sound-num {
+      font-size: 10px;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (min-width: 800px) {
+      .lens button.sound { flex-direction: row; gap: 8px; }
+      .lens button.sound .sound-num { font-size: 16px; }
+      .clip-controls button.sound { flex-direction: row; gap: 6px; }
+      .clip-controls button.sound .sound-num { font-size: 14px; }
+    }
     button.sound .sound-slash { display: none; }
     button.sound[data-level="0"] { opacity: 0.55; }
     button.sound[data-level="0"] .sound-slash { display: block; }
@@ -190,7 +208,7 @@
     .vol-pop span { width: 2.6em; text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .lens > .vol-pop { right: 0; bottom: calc(100% + 8px); }
     .vol > .vol-pop { left: 0; bottom: calc(100% + 8px); }
-    .clip-controls button.sound { width: 44px; min-height: 44px; }
+    .clip-controls button.sound { width: auto; min-width: 44px; min-height: 44px; padding: 0 6px; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -1325,7 +1343,8 @@
       sound.dataset.level = level === 0 ? "0" : "1";
       sound.setAttribute("aria-expanded", "false");
       sound.setAttribute("aria-label", (kind === "live" ? "Live volume " : "Video volume ") + level);
-      sound.append(kind === "live" ? soundIcon() : musicIcon());
+      const num = el("span", "sound-num", String(level));
+      sound.append(kind === "live" ? soundIcon() : musicIcon(), num);
       return sound;
     }
 
@@ -1776,6 +1795,8 @@
       if (!button) return;
       button.dataset.level = level === 0 ? "0" : "1";
       button.setAttribute("aria-label", label + " " + level);
+      const shown = button.querySelector(".sound-num");
+      if (shown) shown.textContent = String(level);
     }
 
     function applyLiveVolume(value) {
@@ -1812,7 +1833,7 @@
     function queueVolume(kind, level) {
       if (!soundPost[kind]) soundPost[kind] = {};
       clearTimeout(volumeTimers[kind]);
-      volumeTimers[kind] = setTimeout(() => { void postVolume(kind, level); }, 150);
+      volumeTimers[kind] = setTimeout(() => { void postVolume(kind, level); }, 40);
     }
 
     async function postVolume(kind, level) {
