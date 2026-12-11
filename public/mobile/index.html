@@ -1674,6 +1674,28 @@
       mute.gain.value = 0;
       let carry = new Float32Array(0);
       let failed = false;
+      let speaking = false;
+      let quiet = 0;
+      let epoch = 0;
+      const ahead = [];
+      let aheadSamples = 0;
+      const sendPcm = (bytes, mine) => {
+        void fetch("/api/live/talk", {
+          method: "POST",
+          body: bytes,
+          headers: { "content-type": "application/octet-stream" },
+        }).then(async (response) => {
+          if (mine !== epoch) {
+            void fetch("/api/live/talk/stop", { method: "POST" }).catch(() => undefined);
+            return;
+          }
+          if (response.ok || talkCtx !== ctx || failed) return;
+          failed = true;
+          endTalk();
+          const body = await response.json().catch(() => ({}));
+          toast(body.error || "Talk failed");
+        }).catch(() => undefined);
+      };
       node.onaudioprocess = (event) => {
         if (talkCtx !== ctx || failed) return;
         const input = event.inputBuffer.getChannelData(0);
@@ -1687,24 +1709,54 @@
           return;
         }
         const pcm = new Int16Array(count);
+        let energy = 0;
         for (let i = 0; i < count; i += 1) {
           const at = Math.min(merged.length - 1, Math.floor(i * step));
           const sample = Math.max(-1, Math.min(1, merged[at]));
+          energy += sample * sample;
           pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
         }
         carry = merged.slice(Math.floor(count * step));
         const bytes = new Uint8Array(pcm.buffer.slice(0));
-        void fetch("/api/live/talk", {
-          method: "POST",
-          body: bytes,
-          headers: { "content-type": "application/octet-stream" },
-        }).then(async (response) => {
-          if (response.ok || talkCtx !== ctx || failed) return;
-          failed = true;
-          endTalk();
-          const body = await response.json().catch(() => ({}));
-          toast(body.error || "Talk failed");
-        }).catch(() => undefined);
+        const loud = Math.sqrt(energy / count);
+        ahead.push(bytes);
+        aheadSamples += count;
+        while (aheadSamples > 8000 * 0.3 && ahead.length > 1) {
+          aheadSamples -= ahead[0].length / 2;
+          ahead.shift();
+        }
+        if (loud >= 0.015) {
+          quiet = 0;
+          if (!speaking) {
+            speaking = true;
+            const burst = new Uint8Array(ahead.reduce((sum, part) => sum + part.length, 0));
+            let offset = 0;
+            for (const part of ahead) {
+              burst.set(part, offset);
+              offset += part.length;
+            }
+            ahead.length = 0;
+            aheadSamples = 0;
+            sendPcm(burst, epoch);
+            return;
+          }
+          ahead.length = 0;
+          aheadSamples = 0;
+          sendPcm(bytes, epoch);
+          return;
+        }
+        if (!speaking) return;
+        quiet += count / 8000;
+        if (quiet < 0.35) {
+          sendPcm(bytes, epoch);
+          return;
+        }
+        speaking = false;
+        quiet = 0;
+        epoch += 1;
+        ahead.length = 0;
+        aheadSamples = 0;
+        void fetch("/api/live/talk/stop", { method: "POST" }).catch(() => undefined);
       };
       source.connect(node);
       node.connect(mute);
