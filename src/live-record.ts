@@ -134,6 +134,8 @@ export class LiveRecorder {
   private started = 0;
   private closed = false;
   private rotating: Promise<void> = Promise.resolve();
+  private segmentDue = false;
+  private quietDue = false;
   private mode: LiveRecordMode = "always";
   private trigger: "always" | "motion" = "always";
   private armedUntil = 0;
@@ -260,7 +262,7 @@ export class LiveRecorder {
     const amount = Math.max(0, Math.min(100, Number(percent) || 0));
     this.motionPercent = amount;
     const now = Date.now();
-    const holding = Boolean(this.child) || now < this.armedUntil;
+    const withinHold = now < this.armedUntil;
     if (amount > this.minPercent) {
       if (this.lastQualifyAt > 0) {
         const gap = now - this.lastQualifyAt;
@@ -271,10 +273,12 @@ export class LiveRecorder {
       const wasRecording = Boolean(this.child);
       this.armedUntil = now + this.holdMs;
       if (!wasRecording) this.openSegment(true);
-    } else if (holding && amount > this.holdPercent) {
-      /* Softer floor only extends an already-open burst; it does not start or qualify one. */
+    } else if (withinHold && amount > this.holdPercent) {
+      /* Softer floor only extends the current hold. An open file must not keep itself alive. */
       this.motionNow = true;
       this.armedUntil = now + this.holdMs;
+    } else if (!withinHold) {
+      this.motionNow = false;
     }
     this.pushGraph(amount);
   }
@@ -328,11 +332,32 @@ export class LiveRecorder {
   }
 
   private releaseQuietSegment() {
-    if (this.closed || this.mode !== "motion" || !this.child) return;
+    if (this.closed || this.mode !== "motion" || !this.child || this.quietDue) return;
     if (Date.now() < this.armedUntil) return;
+    this.quietDue = true;
     this.motionNow = false;
     this.lastQualifyAt = 0;
-    this.rotating = this.rotating.then(() => this.closeSegment());
+    this.rotating = this.rotating.then(async () => {
+      try {
+        if (this.child && Date.now() >= this.armedUntil) await this.closeSegment();
+      } finally {
+        this.quietDue = false;
+      }
+    });
+  }
+
+  private scheduleSegmentSpin() {
+    if (this.segmentDue || !this.child) return;
+    if (Date.now() - this.started < LIVE_SEGMENT_SECONDS * 1000) return;
+    this.segmentDue = true;
+    this.rotating = this.rotating.then(async () => {
+      this.segmentDue = false;
+      if (this.closed || !this.child) return;
+      if (Date.now() - this.started < LIVE_SEGMENT_SECONDS * 1000) return;
+      const keepOpen = this.mode === "always" || Date.now() < this.armedUntil;
+      await this.closeSegment();
+      if (!this.closed && keepOpen) this.openSegment(false);
+    });
   }
 
   write(chunk: Buffer) {
@@ -347,14 +372,7 @@ export class LiveRecorder {
       }
     }
 
-    if (this.child && Date.now() - this.started >= LIVE_SEGMENT_SECONDS * 1000) {
-      this.rotating = this.rotating.then(async () => {
-        await this.closeSegment();
-        if (!this.closed && (this.mode === "always" || Date.now() < this.armedUntil)) {
-          this.openSegment(false);
-        }
-      });
-    }
+    if (this.child && Date.now() - this.started >= LIVE_SEGMENT_SECONDS * 1000) this.scheduleSegmentSpin();
 
     if (!this.child || this.child.stdin?.destroyed) {
       if (this.mode === "motion" && Date.now() >= this.armedUntil) return;

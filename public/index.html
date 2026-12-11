@@ -959,6 +959,8 @@
     let clipLenses = 1;
     let clipGraph = [];
     let clipScrub = false;
+    let clipStart = 0;
+    let clipScrubAt = -1;
     let lensCount = 1;
     let lensPick = 0;
     let liveLayout = "grid";
@@ -1146,6 +1148,8 @@
       clipLenses = 1;
       clipGraph = [];
       clipScrub = false;
+      clipStart = 0;
+      clipScrubAt = -1;
       const player = document.querySelector("#player");
       if (player) {
         player.pause();
@@ -1274,7 +1278,7 @@
       const recording = Boolean(status.liveRecording);
       const motion = Boolean(status.liveMotion);
       const human = Boolean(status.liveHumanDetected);
-      const show = mode === "always" ? recording : mode === "motion" && (recording || motion || human);
+      const show = mode === "always" ? recording : mode === "motion" && (motion || human);
       if (show) {
         const qualified = Boolean(status.liveMotionQualified) || human;
         const pill = el("span", "pill " + (mode === "always" ? "stream" : qualified ? "keep" : "wait"));
@@ -2749,6 +2753,8 @@
       const foot = el("div", "clip-foot");
       clipGraph = [];
       clipScrub = false;
+      clipStart = 0;
+      clipScrubAt = -1;
       const controls = el("div", "clip-controls");
       const play = el("button", "", "Play");
       play.type = "button";
@@ -2761,34 +2767,34 @@
       chart.setAttribute("aria-label", "Playback position");
       chart.setAttribute("aria-valuemin", "0");
       chart.setAttribute("aria-valuenow", "0");
-      const place = (event) => {
+      const place = (event, commit) => {
         const rect = chart.getBoundingClientRect();
         if (!rect.width) return;
         const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
         const current = document.querySelector("#player");
         const length = clipLength(current);
-        if (current && canSeek(current) && length > 0) current.currentTime = fraction * length;
-        drawClipMotion();
+        clipScrubAt = length > 0 ? fraction * length : 0;
+        if (commit) seekClip(clipScrubAt);
+        else drawClipMotion();
       };
       chart.addEventListener("pointerdown", (event) => {
         clipScrub = true;
-        chart.setPointerCapture(event.pointerId);
-        place(event);
+        try { chart.setPointerCapture(event.pointerId); } catch { /* pointer already ended */ }
+        place(event, false);
       });
       chart.addEventListener("pointermove", (event) => {
         if (!clipScrub) return;
-        place(event);
+        place(event, false);
       });
-      chart.addEventListener("pointerup", () => { clipScrub = false; });
-      chart.addEventListener("pointercancel", () => { clipScrub = false; });
-      chart.addEventListener("keydown", (event) => {
-        const current = document.querySelector("#player");
-        if (!current || !canSeek(current)) return;
-        const step = event.key === "ArrowRight" ? 2 : event.key === "ArrowLeft" ? -2 : 0;
-        if (!step) return;
-        event.preventDefault();
-        const length = clipLength(current) || current.duration;
-        current.currentTime = Math.min(length, Math.max(0, current.currentTime + step));
+      chart.addEventListener("pointerup", (event) => {
+        if (!clipScrub) return;
+        clipScrub = false;
+        place(event, true);
+      });
+      chart.addEventListener("pointercancel", () => {
+        clipScrub = false;
+        clipScrubAt = -1;
+        drawClipMotion();
       });
       const clock = el("span", "", "0:00 / 0:00");
       clock.id = "clip-time";
@@ -2937,12 +2943,45 @@
       return 0;
     }
 
-    function canSeek(video) {
+    function clipShown(video) {
+      if (clipScrubAt >= 0) return clipScrubAt;
+      return clipStart + (Number(video && video.currentTime) || 0);
+    }
+
+    function seekClip(seconds) {
+      const video = document.querySelector("#player");
+      if (!video || state.overlay?.type !== "clip") return;
+      const length = clipLength(video);
+      let next = Math.max(0, seconds);
+      if (length > 0) next = Math.min(Math.max(0, length - 0.05), next);
+      const local = next - clipStart;
+      let end = 0;
       try {
-        return Boolean(video && video.seekable && video.seekable.length);
-      } catch {
-        return false;
+        if (video.seekable && video.seekable.length) end = video.seekable.end(video.seekable.length - 1);
+      } catch { end = 0; }
+      clipScrubAt = -1;
+      if (local >= 0 && end > 0.2 && local <= end) {
+        video.currentTime = local;
+        syncClipClock();
+        return;
       }
+      clipStart = next;
+      const file = state.overlay.file;
+      const params = new URLSearchParams({ file, outDir: state.outDir });
+      if (next > 0.2) params.set("start", next.toFixed(3));
+      const note = document.querySelector("#play-note");
+      if (note) {
+        note.hidden = false;
+        note.textContent = "Starting playback.";
+      }
+      video.addEventListener("playing", () => {
+        if (state.overlay?.file !== file) return;
+        const current = document.querySelector("#play-note");
+        if (current) current.hidden = true;
+      }, { once: true });
+      video.src = "/api/play?" + params.toString();
+      video.play().catch(() => undefined);
+      syncClipClock();
     }
 
     function syncClipClock() {
@@ -2951,7 +2990,8 @@
       const chart = document.querySelector("#clip-motion");
       if (!video) return;
       const end = clipLength(video);
-      if (label) label.textContent = clipClock(video.currentTime) + " / " + clipClock(end);
+      const shown = clipShown(video);
+      if (label) label.textContent = clipClock(shown) + " / " + clipClock(end);
       if (chart) {
         const now = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
         chart.setAttribute("aria-valuemax", String(Math.floor(end)));
@@ -3007,7 +3047,8 @@
         ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
         ctx.fillRect(pad, height / 2 - dpr, Math.max(0, width - pad * 2), 2 * dpr);
       }
-      const fraction = durationMs > 0 ? Math.min(1, Math.max(0, (video.currentTime * 1000) / span)) : 0;
+      const shown = video ? clipShown(video) : 0;
+      const fraction = durationMs > 0 ? Math.min(1, Math.max(0, (shown * 1000) / span)) : 0;
       const playhead = fraction * width;
       ctx.fillStyle = "#fff";
       ctx.fillRect(Math.max(0, playhead - dpr), pad / 2, 2 * dpr, height - pad);
@@ -3039,6 +3080,8 @@
       const video = document.querySelector("#player");
       const note = document.querySelector("#play-note");
       if (!video) return;
+      clipStart = 0;
+      clipScrubAt = -1;
       const hide = () => {
         if (state.overlay?.file !== file || !note) return;
         note.hidden = true;
@@ -3674,6 +3717,22 @@
       if (pendingFile) restorePending();
     });
 
+    document.addEventListener("keydown", (event) => {
+      const typing = event.target.closest && event.target.closest("input, textarea, select");
+      if (typing || event.target.isContentEditable) return;
+      if (state.overlay?.type !== "clip") return;
+      if (event.key === "Escape") {
+        if (!modal.hidden) return;
+        event.preventDefault();
+        dismissOverlay();
+        return;
+      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const video = document.querySelector("#player");
+      if (!video) return;
+      event.preventDefault();
+      seekClip(clipShown(video) + (event.key === "ArrowRight" ? 2 : -2));
+    });
     document.addEventListener("visibilitychange", () => syncLive());
     window.addEventListener("resize", () => {
       const split = document.querySelector("#split");
