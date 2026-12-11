@@ -175,6 +175,7 @@
       line-height: 1;
     }
     button.sound svg { width: 20px; height: 20px; }
+    button.talk { touch-action: none; }
     button.sound .sound-num {
       font-size: 10px;
       font-weight: 750;
@@ -948,6 +949,8 @@
     let liveAudioStop = null;
     let liveAudioCtx = null;
     let liveGain = null;
+    let talkMic = null;
+    let talkCtx = null;
     let liveBitmap = null;
     let livePending = null;
     let liveDecoding = false;
@@ -1400,6 +1403,22 @@
       return volumeButton("live");
     }
 
+    function talkButton() {
+      const button = el("button", "talk", "Talk");
+      button.type = "button";
+      button.dataset.action = "talk";
+      button.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-label", "Hold to talk through the camera speaker");
+      button.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        try { button.setPointerCapture(event.pointerId); } catch { /* pointer already ended */ }
+        void beginTalk(button);
+      });
+      button.addEventListener("pointerup", () => endTalk());
+      button.addEventListener("pointercancel", () => endTalk());
+      return button;
+    }
+
     function paintLens(root, count) {
       const box = root || document.querySelector("#lens");
       const total = count || lensCount;
@@ -1416,7 +1435,7 @@
         const only = el("div", "lens-row");
         only.setAttribute("role", "group");
         only.setAttribute("aria-label", "Lens");
-        only.append(soundButton());
+        only.append(talkButton(), soundButton());
         box.append(only, volumePop("live"));
         return;
       }
@@ -1448,7 +1467,7 @@
         button.setAttribute("aria-label", "Show lens " + i);
         picks.append(button);
       }
-      if (liveBar) picks.append(soundButton());
+      if (liveBar) picks.append(talkButton(), soundButton());
       box.append(picks);
       if (liveBar) box.append(volumePop("live"));
     }
@@ -1610,6 +1629,7 @@
       liveToken += 1;
       liveStop?.abort();
       liveStop = null;
+      endTalk();
       stopLiveAudio();
       if (livePaint) cancelAnimationFrame(livePaint);
       livePaint = 0;
@@ -1619,6 +1639,82 @@
       liveDecoding = false;
       lensCount = 1;
       lensPick = 0;
+    }
+
+    async function beginTalk(button) {
+      if (talkMic) return;
+      button.setAttribute("aria-pressed", "true");
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+          video: false,
+        });
+      } catch {
+        button.setAttribute("aria-pressed", "false");
+        toast("Allow the microphone to talk through the camera");
+        return;
+      }
+      if (button.getAttribute("aria-pressed") !== "true") {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const ctx = new AudioContext();
+      talkCtx = ctx;
+      talkMic = stream;
+      const source = ctx.createMediaStreamSource(stream);
+      const node = ctx.createScriptProcessor(1024, 1, 1);
+      const mute = ctx.createGain();
+      mute.gain.value = 0;
+      let carry = new Float32Array(0);
+      let failed = false;
+      node.onaudioprocess = (event) => {
+        if (talkCtx !== ctx || failed) return;
+        const input = event.inputBuffer.getChannelData(0);
+        const merged = new Float32Array(carry.length + input.length);
+        merged.set(carry);
+        merged.set(input, carry.length);
+        const step = ctx.sampleRate / 8000;
+        const count = Math.floor(merged.length / step);
+        if (count < 1) {
+          carry = merged;
+          return;
+        }
+        const pcm = new Int16Array(count);
+        for (let i = 0; i < count; i += 1) {
+          const at = Math.min(merged.length - 1, Math.floor(i * step));
+          const sample = Math.max(-1, Math.min(1, merged[at]));
+          pcm[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        }
+        carry = merged.slice(Math.floor(count * step));
+        const bytes = new Uint8Array(pcm.buffer.slice(0));
+        void fetch("/api/live/talk", {
+          method: "POST",
+          body: bytes,
+          headers: { "content-type": "application/octet-stream" },
+        }).then(async (response) => {
+          if (response.ok || talkCtx !== ctx || failed) return;
+          failed = true;
+          endTalk();
+          const body = await response.json().catch(() => ({}));
+          toast(body.error || "Talk failed");
+        }).catch(() => undefined);
+      };
+      source.connect(node);
+      node.connect(mute);
+      mute.connect(ctx.destination);
+      void ctx.resume();
+    }
+
+    function endTalk() {
+      document.querySelectorAll("[data-action='talk']").forEach((item) => item.setAttribute("aria-pressed", "false"));
+      const stream = talkMic;
+      const ctx = talkCtx;
+      talkMic = null;
+      talkCtx = null;
+      stream?.getTracks().forEach((track) => track.stop());
+      ctx?.close().catch(() => undefined);
+      if (stream) void fetch("/api/live/talk/stop", { method: "POST" }).catch(() => undefined);
     }
 
     async function playLiveAudio(token) {
@@ -3168,6 +3264,7 @@
       const target = event.target.closest("[data-action]");
       if (!target) return;
       const action = target.dataset.action;
+      if (action === "talk") return;
       if (action === "more-actions") {
         const menu = target.parentElement.querySelector(".dropup-menu");
         if (!menu) return;

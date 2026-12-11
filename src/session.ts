@@ -254,12 +254,20 @@ export function mediaKey(ticket: number): Buffer {
 }
 
 /* Live microphone blocks are AES-128-ECB across every full 16-byte group. */
-export function decryptAudio(data: Buffer, key: Buffer): Buffer {
+function cryptAudio(data: Buffer, key: Buffer, decrypt: boolean): Buffer {
   const out = Buffer.from(data);
   const n = out.length - (out.length % 16);
   if (n < 16) return out;
-  aesEcb(key, out.subarray(0, n), true).copy(out, 0);
+  aesEcb(key, out.subarray(0, n), decrypt).copy(out, 0);
   return out;
+}
+
+export function decryptAudio(data: Buffer, key: Buffer): Buffer {
+  return cryptAudio(data, key, true);
+}
+
+export function encryptAudio(data: Buffer, key: Buffer): Buffer {
+  return cryptAudio(data, key, false);
 }
 
 /* Recorded HEVC on this firmware encrypts the first 64 bytes of every 80. */

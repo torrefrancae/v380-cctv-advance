@@ -8,6 +8,7 @@ import { isLiveRecordEnabled, readLiveSettings, type LiveRecordMode } from "./li
 import { MotionDetector } from "./motion.js";
 import { closeLiveAudio, livePcm } from "./live-audio.js";
 import { decryptVideo, login, mediaKey, openCamera, type CameraConfig, type CameraSocket } from "./session.js";
+import { stopTalk, type TalkAuth } from "./talk.js";
 
 const VIDEO_TYPES = new Set([0, 1, 40, 41, 50, 51, 52, 53]);
 const MOTION_WIDTH = 160;
@@ -37,6 +38,11 @@ export function liveMotionPercent(): number {
 
 export function liveHumanDetect() {
   return lastHumanDetect();
+}
+
+export function liveTalkAuth(): TalkAuth | null {
+  if (!hub?.talk) return null;
+  return { config: hub.config, ticket: hub.talk.ticket, version: hub.talk.version, key: hub.talk.key };
 }
 
 export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
@@ -80,7 +86,7 @@ function startCode(data: Buffer): number {
   return short;
 }
 
-async function openLive(config: CameraConfig): Promise<{ socket: CameraSocket; key: Buffer }> {
+async function openLive(config: CameraConfig): Promise<{ socket: CameraSocket; key: Buffer; ticket: number; version: number }> {
   const sessionLogin = await login(config);
   const socket = await openCamera(config.host, config.port, 8000);
   const request = Buffer.alloc(256);
@@ -100,7 +106,7 @@ async function openLive(config: CameraConfig): Promise<{ socket: CameraSocket; k
   request.writeUInt32LE(303, 0);
   request.writeInt32LE(result, 4);
   void socket.write(request).catch(() => undefined);
-  return { socket, key: mediaKey(sessionLogin.ticket) };
+  return { socket, key: mediaKey(sessionLogin.ticket), ticket: sessionLogin.ticket, version: sessionLogin.version };
 }
 
 async function writeFrames(
@@ -174,6 +180,7 @@ interface LiveHub {
   activeSession: LiveSession;
   viewers: Set<LiveViewer>;
   lastJpeg: Buffer | null;
+  talk: { ticket: number; version: number; key: Buffer } | null;
   ready: Promise<void>;
   running: Promise<void>;
   idleTimer: ReturnType<typeof setTimeout> | null;
@@ -359,6 +366,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
     activeSession,
     viewers: new Set(),
     lastJpeg: null,
+    talk: null,
     ready: Promise.resolve(),
     running: Promise.resolve(),
     idleTimer: null,
@@ -383,6 +391,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
       }
       active.viewers.clear();
       closeLiveAudio();
+      stopTalk();
     };
     controller.signal.addEventListener("abort", halt);
     try {
@@ -393,6 +402,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
         return;
       }
       active.socket = opened.socket;
+      active.talk = { ticket: opened.ticket, version: opened.version, key: opened.key };
       active.socket.idle(15000);
       active.viewChild = spawnViewFfmpeg();
       let ffmpegError = "";

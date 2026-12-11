@@ -57,3 +57,44 @@ export function pcmFromIma(block: Buffer): Buffer | null {
   for (let i = 0; i < samples.length; i += 1) out.writeInt16LE(samples[i], i * 2);
   return out;
 }
+
+/* 505 mono samples: the first is the predictor, then 504 nibbles, low nibble first. */
+export function encodeImaBlock(pcm: Buffer): Buffer | null {
+  if (pcm.length !== 1010) return null;
+  let sample = pcm.readInt16LE(0);
+  let stepIndex = 0;
+  const out = Buffer.alloc(256);
+  out.writeInt16LE(sample, 0);
+  out[2] = 0;
+  for (let i = 1; i < 505; i += 1) {
+    const step = STEP[stepIndex] ?? STEP[0];
+    let diff = pcm.readInt16LE(i * 2) - sample;
+    let code = 0;
+    if (diff < 0) {
+      code = 8;
+      diff = -diff;
+    }
+    let delta = step >> 3;
+    if (diff >= step) {
+      code |= 4;
+      diff -= step;
+      delta += step;
+    }
+    if (diff >= (step >> 1)) {
+      code |= 2;
+      diff -= step >> 1;
+      delta += step >> 1;
+    }
+    if (diff >= (step >> 2)) {
+      code |= 1;
+      delta += step >> 2;
+    }
+    const next = nibbleSample(sample, stepIndex, code);
+    sample = next.sample;
+    stepIndex = next.stepIndex;
+    const at = 4 + ((i - 1) >> 1);
+    if ((i - 1) % 2 === 0) out[at] = code;
+    else out[at] |= code << 4;
+  }
+  return out;
+}

@@ -22,7 +22,8 @@ import { listFaceCollections, pipeFaceShot, removeFaceShot, resolveFaceShot } fr
 import { faceScanStatus, refreshFaceScanScheduler, runFaceScan, startFaceScanScheduler } from "./face-scan.js";
 import { warmFaceDetect } from "./face-detect.js";
 import { streamLiveAudio } from "./live-audio.js";
-import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, stopLive, streamLive } from "./live.js";
+import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, liveTalkAuth, stopLive, streamLive } from "./live.js";
+import { pushTalkPcm, stopTalk } from "./talk.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
 import { unmuteMachineSpeakers } from "./speakers.js";
@@ -804,6 +805,22 @@ const handleRequest: http.RequestListener = async (req, res) => {
         if (!res.writableEnded) closed.abort();
       });
       await streamLiveAudio(res, closed.signal);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/live/talk") {
+      const auth = liveTalkAuth();
+      if (!auth) {
+        send(res, 409, { error: "Open the live picture first" });
+        return;
+      }
+      const pcm = await readBody(req, 64_000);
+      await pushTalkPcm(auth, pcm);
+      send(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/api/live/talk/stop") {
+      stopTalk();
+      send(res, 200, { ok: true });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/events") {
