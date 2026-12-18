@@ -143,7 +143,7 @@
     }
     #tabs button[aria-current="page"] { color: var(--accent); }
     #tabs svg { width: 24px; height: 24px; display: block; }
-    .stage { position: relative; flex: 1; min-height: 0; }
+    .stage { position: relative; flex: 1; min-height: 0; container-type: size; }
     .cam-grid {
       position: absolute;
       inset: 0;
@@ -155,6 +155,14 @@
     .cam-grid.count-2 { grid-template-columns: 1fr 1fr; }
     .cam-grid.count-3, .cam-grid.count-4 { grid-template-columns: 1fr 1fr; }
     .cam-grid.count-3 .cam-cell:last-child { grid-column: 1 / -1; }
+    .cam-grid.squares {
+      inset: 50% auto auto 50%;
+      width: min(100cqw, 100cqh);
+      height: min(100cqw, 100cqh);
+      transform: translate(-50%, -50%);
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
     .cam-cell {
       position: relative;
       min-width: 0;
@@ -182,8 +190,12 @@
       white-space: nowrap;
     }
     @media (max-width: 700px) {
-      .cam-grid { grid-template-columns: 1fr !important; }
-      .cam-grid .cam-cell { grid-column: auto !important; }
+      .cam-grid:not(.squares) { grid-template-columns: 1fr !important; }
+      .cam-grid:not(.squares) .cam-cell { grid-column: auto !important; }
+      .cam-grid.squares {
+        grid-template-columns: 1fr 1fr !important;
+        grid-template-rows: 1fr 1fr;
+      }
     }
     #live-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
     .stage-note {
@@ -1046,6 +1058,7 @@
     let clipStart = 0;
     let clipScrubAt = -1;
     let lensCount = 1;
+    const gridBands = {};
     let lensPick = 0;
     let liveLayout = "grid";
     let liveFocus = 0;
@@ -1117,9 +1130,9 @@
       try { localStorage.setItem("v380-mobile-camera", String(state.cameraId)); } catch { /* keep the choice for this visit */ }
     }
 
-    function useCamera(id) {
+    function useCamera(id, lens) {
       rememberCamera(id);
-      lensPick = 0;
+      lensPick = Number(lens) || 0;
       if (!viewingAll() && (camera()?.protocol === "rtsp" || camera()?.lenses === 1)) lensCount = 1;
       resetLibraries();
       paintChrome();
@@ -1329,18 +1342,21 @@
       main.replaceChildren();
       const stage = el("div", "stage");
       if (viewingAll()) {
-        const grid = el("div", "cam-grid count-" + Math.min(state.cameras.length, 4));
+        const feeds = gridFeeds();
+        const grid = el("div", "cam-grid count-" + Math.min(feeds.length, 4) + (feeds.length === 4 ? " squares" : ""));
         grid.id = "cam-grid";
-        for (const item of state.cameras) {
-          const name = item.name || ("Camera " + item.id);
+        for (const feed of feeds) {
           const cell = el("button", "cam-cell");
           cell.type = "button";
           cell.dataset.action = "select-camera";
-          cell.dataset.id = String(item.id);
-          cell.setAttribute("aria-label", "Show " + name);
+          cell.dataset.id = String(feed.id);
+          cell.dataset.lens = String(feed.count > 1 ? feed.index + 1 : 0);
+          cell.setAttribute("aria-label", "Show " + feed.label);
           const canvas = el("canvas");
-          canvas.dataset.camera = String(item.id);
-          cell.append(canvas, el("span", "cam-label", name));
+          canvas.dataset.camera = String(feed.id);
+          canvas.dataset.index = String(feed.index);
+          canvas.dataset.count = String(feed.count);
+          cell.append(canvas, el("span", "cam-label", feed.label));
           grid.append(cell);
         }
         stage.append(grid);
@@ -1372,6 +1388,28 @@
       paintBadges();
       paintCameraPick();
       if (camera()) startStatusPoll();
+    }
+
+    function cameraBandCount(item) {
+      if (item.protocol === "rtsp" || item.lenses === 1) return 1;
+      return gridBands[item.id] || 3;
+    }
+
+    function gridFeeds() {
+      const feeds = [];
+      for (const item of state.cameras) {
+        const count = cameraBandCount(item);
+        const base = item.name || ("Camera " + item.id);
+        for (let index = 0; index < count; index += 1) {
+          feeds.push({
+            id: item.id,
+            index,
+            count,
+            label: count > 1 ? base + " " + (index + 1) : base,
+          });
+        }
+      }
+      return feeds;
     }
 
     function cameraOptionLabel(item) {
@@ -1729,7 +1767,7 @@
       };
     }
 
-    function drawPane(canvas, source, index, count) {
+    function drawPane(canvas, source, index, count, cover) {
       const bands = count || lensCount;
       const size = frameSize(source);
       if (!size.width || !size.height) return;
@@ -1746,7 +1784,7 @@
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, width, height);
-      const scale = Math.min(width / size.width, height / sh);
+      const scale = cover ? Math.max(width / size.width, height / sh) : Math.min(width / size.width, height / sh);
       const dw = size.width * scale;
       const dh = sh * scale;
       ctx.drawImage(source, 0, sy, size.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
@@ -2144,35 +2182,23 @@
       gridRuns.length = 0;
     }
 
-    function drawFilled(canvas, source) {
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
-      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
-      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
-      if (width < 2 || height < 2) return;
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      const size = frameSize(source);
-      if (!size.width || !size.height) return;
-      const ctx = canvas.getContext("2d");
-      const scale = Math.max(width / size.width, height / size.height);
-      const dw = size.width * scale;
-      const dh = size.height * scale;
-      ctx.drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
-    }
-
     function startGrid() {
       const grid = document.querySelector("#cam-grid");
       if (!grid) return;
+      const byId = new Map();
       for (const canvas of grid.querySelectorAll("canvas")) {
+        const list = byId.get(canvas.dataset.camera) || [];
+        list.push(canvas);
+        byId.set(canvas.dataset.camera, list);
+      }
+      for (const [id, canvases] of byId) {
         const controller = new AbortController();
         gridRuns.push(controller);
-        void readGridCamera(canvas.dataset.camera, canvas, controller);
+        void readGridCamera(id, canvases, controller);
       }
     }
 
-    async function readGridCamera(id, canvas, controller) {
+    async function readGridCamera(id, canvases, controller) {
       let buf = new Uint8Array(0);
       try {
         const response = await fetch("/api/live?" + new URLSearchParams({
@@ -2208,7 +2234,22 @@
           }
           if (!newest || controller.signal.aborted) continue;
           const bitmap = await createImageBitmap(new Blob([newest], { type: "image/jpeg" }));
-          drawFilled(canvas, bitmap);
+          const item = state.cameras.find((cameraItem) => cameraItem.id === Number(id));
+          const stacked = item && item.protocol !== "rtsp" && item.lenses !== 1;
+          const bands = stacked ? lensBands(bitmap.width, bitmap.height) : 1;
+          if (stacked && bands > 1 && bands !== canvases.length) {
+            gridBands[id] = bands;
+            bitmap.close();
+            stopGrid();
+            if (viewingAll()) {
+              paintLive();
+              syncLive();
+            }
+            return;
+          }
+          for (const canvas of canvases) {
+            drawPane(canvas, bitmap, Number(canvas.dataset.index) || 0, Number(canvas.dataset.count) || 1, true);
+          }
           bitmap.close();
         }
       } catch (error) {
@@ -2216,7 +2257,7 @@
       }
       if (controller.signal.aborted || !viewingAll()) return;
       setTimeout(() => {
-        if (!controller.signal.aborted && viewingAll()) void readGridCamera(id, canvas, controller);
+        if (!controller.signal.aborted && viewingAll()) void readGridCamera(id, canvases, controller);
       }, 800);
     }
 
@@ -3699,7 +3740,7 @@
         return;
       }
       if (action === "select-camera") {
-        useCamera(Number(target.dataset.id));
+        useCamera(Number(target.dataset.id), Number(target.dataset.lens) || 0);
         return;
       }
       if (action === "edit-camera") {
