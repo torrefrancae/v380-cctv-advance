@@ -163,7 +163,7 @@ export class LiveRecorder {
   private humanGroupRel: string | null = null;
   private lastHumanScanAt = 0;
 
-  constructor(private readonly outDir: string, mode: LiveRecordMode = "always") {
+  constructor(private readonly outDir: string, mode: LiveRecordMode = "always", private readonly videoFormat: "hevc" | "h264" = "hevc") {
     this.applyMotionRules();
     this.setMode(mode);
     this.quietTimer = setInterval(() => this.releaseQuietSegment(), 1000);
@@ -483,7 +483,7 @@ export class LiveRecorder {
     this.child = spawn(ffmpegBin(), [
       "-hide_banner", "-loglevel", "error",
       "-fflags", "+genpts",
-      "-f", "hevc", "-i", "pipe:0",
+      "-f", this.videoFormat, "-i", "pipe:0",
       "-f", "s16le", "-ar", String(AUDIO_RATE), "-ac", "1", "-i", "pipe:3",
       "-map", "0:v:0", "-map", "1:a:0",
       "-c:v", "copy",
