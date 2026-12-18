@@ -611,8 +611,9 @@ const handleRequest: http.RequestListener = async (req, res) => {
         discover(2000).catch(() => []),
         discoverOnvif(2000).catch(() => []),
       ]);
+      const onvifHosts = new Set(onvif.map((camera) => camera.host));
       const cameras = [
-        ...v380.filter((camera) => !known.has(camera.id)).map((camera) => ({
+        ...v380.filter((camera) => !known.has(camera.id) && camera.port > 0 && !onvifHosts.has(camera.ip)).map((camera) => ({
           id: camera.id,
           name: `Camera ${camera.id}`,
           host: camera.ip,
