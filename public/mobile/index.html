@@ -182,12 +182,16 @@
       padding: 0 34px 0 16px;
       border: 0;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.16);
-      color: #fff;
+      background: #e8edf2;
+      color: var(--ink);
       font-size: 16px;
       font-weight: 700;
       text-align: center;
       text-align-last: center;
+    }
+    #shell.live .camera-pick select {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
     }
     .camera-pick::after {
       content: "";
@@ -196,10 +200,14 @@
       top: 50%;
       width: 8px;
       height: 8px;
-      border-right: 2px solid #fff;
-      border-bottom: 2px solid #fff;
+      border-right: 2px solid var(--ink);
+      border-bottom: 2px solid var(--ink);
       transform: translateY(-70%) rotate(45deg);
       pointer-events: none;
+    }
+    #shell.live .camera-pick::after {
+      border-right-color: #fff;
+      border-bottom-color: #fff;
     }
     button.sound {
       display: flex;
@@ -1224,9 +1232,9 @@
       theme.setAttribute("content", live ? "#000000" : "#f6f4f1");
       const titles = { live: "Live", videos: "Videos", shots: "Screenshots", faces: "Faces", setup: "Setup" };
       const current = camera();
-      const several = state.tab === "live" && state.cameras.length > 1;
+      const several = cameraPickTab() && state.cameras.length > 1;
       heading.textContent = state.tab === "live" && current && !several ? current.name || ("Camera " + current.id) : titles[state.tab];
-      document.title = (several && current ? (current.name || ("Camera " + current.id)) : heading.textContent) + " - V380 CCTV Advance";
+      document.title = (state.tab === "live" && several && current ? (current.name || ("Camera " + current.id)) : heading.textContent) + " - V380 CCTV Advance";
       pills.replaceChildren();
       paintCameraPick();
       for (const button of document.querySelectorAll("#tabs button")) {
@@ -1290,9 +1298,13 @@
       return item.protocol === "rtsp" ? name + " - one lens" : name;
     }
 
+    function cameraPickTab() {
+      return state.tab === "live" || state.tab === "videos" || state.tab === "shots" || state.tab === "faces";
+    }
+
     function paintCameraPick() {
       const brand = document.querySelector("#brand");
-      const show = state.tab === "live" && !state.overlay && state.cameras.length > 1;
+      const show = cameraPickTab() && !state.overlay && state.cameras.length > 1;
       let pick = document.querySelector("#camera-pick");
       if (!show) {
         if (pick) pick.remove();
