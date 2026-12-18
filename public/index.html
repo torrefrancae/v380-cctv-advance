@@ -1063,6 +1063,16 @@
       try { localStorage.setItem("v380-mobile-camera", String(id)); } catch { /* keep the choice for this visit */ }
     }
 
+    function useCamera(id) {
+      rememberCamera(Number(id));
+      lensPick = 0;
+      if (camera()?.protocol === "rtsp" || camera()?.lenses === 1) lensCount = 1;
+      paintChrome();
+      paintLens();
+      if (state.tab === "setup") paintSetup();
+      syncLive();
+    }
+
     function dayChipLabel(iso) {
       const now = new Date();
       const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
@@ -1297,11 +1307,7 @@
         select.addEventListener("change", () => {
           const id = Number(select.value);
           if (!id || id === state.cameraId) return;
-          rememberCamera(id);
-          lensPick = 0;
-          paintChrome();
-          if (state.tab === "setup") paintSetup();
-          syncLive();
+          useCamera(id);
         });
         pick.append(select);
         stage.append(pick);
@@ -3490,11 +3496,7 @@
         return;
       }
       if (action === "select-camera") {
-        rememberCamera(Number(target.dataset.id));
-        lensPick = 0;
-        paintChrome();
-        if (state.tab === "setup") paintSetup();
-        syncLive();
+        useCamera(Number(target.dataset.id));
         return;
       }
       if (action === "edit-camera") {
