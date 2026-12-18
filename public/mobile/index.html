@@ -144,6 +144,47 @@
     #tabs button[aria-current="page"] { color: var(--accent); }
     #tabs svg { width: 24px; height: 24px; display: block; }
     .stage { position: relative; flex: 1; min-height: 0; }
+    .cam-grid {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      gap: 6px;
+      padding: 6px;
+      background: #000;
+    }
+    .cam-grid.count-2 { grid-template-columns: 1fr 1fr; }
+    .cam-grid.count-3, .cam-grid.count-4 { grid-template-columns: 1fr 1fr; }
+    .cam-grid.count-3 .cam-cell:last-child { grid-column: 1 / -1; }
+    .cam-cell {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      border: 0;
+      padding: 0;
+      background: #111;
+      overflow: hidden;
+    }
+    .cam-cell canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .cam-label {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      z-index: 1;
+      max-width: calc(100% - 20px);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.62);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 700px) {
+      .cam-grid { grid-template-columns: 1fr !important; }
+      .cam-grid .cam-cell { grid-column: auto !important; }
+    }
     #live-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
     .stage-note {
       position: absolute;
@@ -1062,21 +1103,27 @@
       return path + "?" + new URLSearchParams({ file, outDir: state.outDir });
     }
 
+    function viewingAll() {
+      return state.cameraId === "all" && state.cameras.length > 1;
+    }
+
     function camera() {
+      if (state.cameraId === "all") return null;
       return state.cameras.find((item) => item.id === state.cameraId) || null;
     }
 
     function rememberCamera(id) {
-      state.cameraId = id;
-      try { localStorage.setItem("v380-mobile-camera", String(id)); } catch { /* keep the choice for this visit */ }
+      state.cameraId = id === "all" ? "all" : Number(id);
+      try { localStorage.setItem("v380-mobile-camera", String(state.cameraId)); } catch { /* keep the choice for this visit */ }
     }
 
     function useCamera(id) {
-      rememberCamera(Number(id));
+      rememberCamera(id);
       lensPick = 0;
-      if (camera()?.protocol === "rtsp" || camera()?.lenses === 1) lensCount = 1;
+      if (!viewingAll() && (camera()?.protocol === "rtsp" || camera()?.lenses === 1)) lensCount = 1;
       paintChrome();
-      paintLens();
+      if (state.tab === "live") paintLive();
+      else paintLens();
       if (state.tab === "setup") paintSetup();
       syncLive();
     }
@@ -1268,6 +1315,27 @@
     function paintLive() {
       main.replaceChildren();
       const stage = el("div", "stage");
+      if (viewingAll()) {
+        const grid = el("div", "cam-grid count-" + Math.min(state.cameras.length, 4));
+        grid.id = "cam-grid";
+        for (const item of state.cameras) {
+          const name = item.name || ("Camera " + item.id);
+          const cell = el("button", "cam-cell");
+          cell.type = "button";
+          cell.dataset.action = "select-camera";
+          cell.dataset.id = String(item.id);
+          cell.setAttribute("aria-label", "Show " + name);
+          const canvas = el("canvas");
+          canvas.dataset.camera = String(item.id);
+          cell.append(canvas, el("span", "cam-label", name));
+          grid.append(cell);
+        }
+        stage.append(grid);
+        main.append(stage);
+        paintCameraPick();
+        if (state.cameras.length) startStatusPoll();
+        return;
+      }
       const split = el("div", "split");
       split.id = "split";
       split.hidden = true;
@@ -1317,6 +1385,11 @@
         select.id = "camera-select";
         select.setAttribute("aria-label", "Camera");
         select.addEventListener("change", () => {
+          if (select.value === "all") {
+            if (state.cameraId === "all") return;
+            useCamera("all");
+            return;
+          }
           const id = Number(select.value);
           if (!id || id === state.cameraId) return;
           useCamera(id);
@@ -1325,9 +1398,12 @@
       }
       if (pick.parentElement !== brand) brand.append(pick);
       const select = pick.querySelector("select");
-      const key = state.cameras.map((item) => item.id + ":" + (item.name || "") + ":" + (item.protocol || "")).join("|");
+      const key = "all|" + state.cameras.map((item) => item.id + ":" + (item.name || "") + ":" + (item.protocol || "")).join("|");
       if (select.dataset.key !== key) {
         select.replaceChildren();
+        const all = el("option", "", "All cameras");
+        all.value = "all";
+        select.append(all);
         for (const item of state.cameras) {
           const option = el("option", "", cameraOptionLabel(item));
           option.value = String(item.id);
@@ -1335,7 +1411,7 @@
         }
         select.dataset.key = key;
       }
-      const current = String(state.cameraId || "");
+      const current = state.cameraId === "all" ? "all" : String(state.cameraId || "");
       if (select.value !== current) select.value = current;
     }
 
@@ -1501,7 +1577,7 @@
     }
 
     function canTalk() {
-      return camera()?.protocol !== "rtsp";
+      return !viewingAll() && camera()?.protocol !== "rtsp";
     }
 
     function talkButton() {
@@ -1691,7 +1767,8 @@
         sh = Math.floor(size.height / lensCount);
         sy = (lensPick - 1) * sh;
       }
-      const scale = Math.min(width / size.width, height / sh);
+      const cover = lensCount <= 1;
+      const scale = cover ? Math.max(width / size.width, height / sh) : Math.min(width / size.width, height / sh);
       const dw = size.width * scale;
       const dh = sh * scale;
       ctx.drawImage(bitmap, 0, sy, size.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
@@ -1710,7 +1787,7 @@
     }
 
     function liveWanted() {
-      return state.tab === "live" && !state.overlay && !document.hidden && Boolean(camera());
+      return state.tab === "live" && !state.overlay && !document.hidden && (viewingAll() || Boolean(camera()));
     }
 
     function stopLiveAudio() {
@@ -1723,6 +1800,7 @@
     }
 
     function stopLive() {
+      stopGrid();
       liveToken += 1;
       liveStop?.abort();
       liveStop = null;
@@ -2046,9 +2124,98 @@
       }, 800);
     }
 
+    const gridRuns = [];
+
+    function stopGrid() {
+      for (const run of gridRuns) run.abort();
+      gridRuns.length = 0;
+    }
+
+    function drawFilled(canvas, source) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (width < 2 || height < 2) return;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const size = frameSize(source);
+      if (!size.width || !size.height) return;
+      const ctx = canvas.getContext("2d");
+      const scale = Math.max(width / size.width, height / size.height);
+      const dw = size.width * scale;
+      const dh = size.height * scale;
+      ctx.drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    }
+
+    function startGrid() {
+      const grid = document.querySelector("#cam-grid");
+      if (!grid) return;
+      for (const canvas of grid.querySelectorAll("canvas")) {
+        const controller = new AbortController();
+        gridRuns.push(controller);
+        void readGridCamera(canvas.dataset.camera, canvas, controller);
+      }
+    }
+
+    async function readGridCamera(id, canvas, controller) {
+      let buf = new Uint8Array(0);
+      try {
+        const response = await fetch("/api/live?" + new URLSearchParams({
+          id: String(id),
+          outDir: state.outDir,
+          t: String(Date.now()),
+        }), { signal: controller.signal, cache: "no-store" });
+        if (!response.ok || !response.body) throw new Error("no picture");
+        const reader = response.body.getReader();
+        while (!controller.signal.aborted && viewingAll()) {
+          const step = await reader.read();
+          if (step.done) break;
+          const next = new Uint8Array(buf.length + step.value.length);
+          next.set(buf);
+          next.set(step.value, buf.length);
+          buf = next;
+          if (buf.length > 800000) {
+            const at = findBytes(buf, 0xff, 0xd8, Math.max(0, buf.length - 400000));
+            buf = at >= 0 ? buf.subarray(at) : buf.subarray(buf.length - 200000);
+          }
+          let newest = null;
+          for (;;) {
+            const start = findBytes(buf, 0xff, 0xd8, 0);
+            if (start < 0) {
+              buf = new Uint8Array(0);
+              break;
+            }
+            if (start > 0) buf = buf.subarray(start);
+            const end = findBytes(buf, 0xff, 0xd9, 2);
+            if (end < 0) break;
+            newest = buf.slice(0, end + 2);
+            buf = buf.subarray(end + 2);
+          }
+          if (!newest || controller.signal.aborted) continue;
+          const bitmap = await createImageBitmap(new Blob([newest], { type: "image/jpeg" }));
+          drawFilled(canvas, bitmap);
+          bitmap.close();
+        }
+      } catch (error) {
+        if (error?.name === "AbortError" || !viewingAll()) return;
+      }
+      if (controller.signal.aborted || !viewingAll()) return;
+      setTimeout(() => {
+        if (!controller.signal.aborted && viewingAll()) void readGridCamera(id, canvas, controller);
+      }, 800);
+    }
+
     function syncLive() {
       if (!liveWanted()) {
         stopLive();
+        return;
+      }
+      if (viewingAll()) {
+        stopLive();
+        startGrid();
+        startStatusPoll();
         return;
       }
       const id = state.cameraId;
@@ -3417,7 +3584,8 @@
     async function refreshCameras() {
       const body = await request("/api/saved");
       state.cameras = body.cameras || [];
-      if (!state.cameras.some((item) => item.id === state.cameraId)) {
+      if (state.cameraId === "all" && state.cameras.length < 2) state.cameraId = state.cameras[0]?.id || null;
+      else if (state.cameraId !== "all" && !state.cameras.some((item) => item.id === state.cameraId)) {
         state.cameraId = state.cameras[0]?.id || null;
       }
       if (!state.overlay && state.tab === "setup") paintSetup();
@@ -3912,7 +4080,8 @@
       watchSound();
       try {
         const stored = localStorage.getItem("v380-mobile-camera");
-        if (stored) state.cameraId = Number(stored);
+        if (stored === "all") state.cameraId = "all";
+        else if (Number(stored)) state.cameraId = Number(stored);
         const size = sessionStorage.getItem("v380-tile");
         if (size === "small" || size === "medium" || size === "large") state.tileSize = size;
         const sort = sessionStorage.getItem("v380-sort");
@@ -3937,7 +4106,8 @@
         toast(error.message);
       }
       const routed = applyRoute();
-      if (!state.cameras.some((item) => item.id === state.cameraId)) {
+      if (state.cameraId === "all" && state.cameras.length < 2) state.cameraId = state.cameras[0]?.id || null;
+      else if (state.cameraId !== "all" && !state.cameras.some((item) => item.id === state.cameraId)) {
         state.cameraId = state.cameras[0]?.id || null;
       }
       const tab = routed || namedTab(location.hash);
@@ -4040,8 +4210,9 @@
 
     function applyRoute() {
       const params = new URLSearchParams(location.search);
-      const camera = Number(params.get("camera"));
-      if (camera) state.cameraId = camera;
+      const cameraRaw = params.get("camera");
+      if (cameraRaw === "all") state.cameraId = "all";
+      else if (Number(cameraRaw)) state.cameraId = Number(cameraRaw);
       const full = params.get("full") === "1";
       document.querySelector("#shell").classList.toggle("full", full);
       const layout = params.get("layout");
