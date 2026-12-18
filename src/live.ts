@@ -7,7 +7,7 @@ import { saveHumanShot } from "./human-shots.js";
 import { LiveRecorder } from "./live-record.js";
 import { isLiveRecordEnabled, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 import { MotionDetector } from "./motion.js";
-import { closeLiveAudio, livePcm } from "./live-audio.js";
+import { closeLiveAudio, livePcm, publishLivePcm } from "./live-audio.js";
 import { probeRtsp, rtspUrl, spawnRtspPull, type RtspCodec } from "./rtsp.js";
 import { decryptVideo, login, mediaKey, openCamera, type CameraConfig, type CameraSocket } from "./session.js";
 import { stopTalk, type TalkAuth } from "./talk.js";
@@ -155,7 +155,7 @@ async function writeFrames(
     pending = -1;
     if (type === 22) {
       if (frame.length > 12) {
-        const pcm = livePcm(frame.subarray(12), key);
+        const pcm = livePcm(frame.subarray(12), key, activeSession.cameraId);
         if (pcm) activeSession.recorder?.writeAudio(pcm);
       }
       continue;
@@ -382,9 +382,12 @@ async function runRtsp(
   if (active.outDir) {
     attachMotionReader(pipeAt(child, 3), active, active.activeSession);
     drain(pipeAt(child, 4), (chunk) => active.activeSession.recorder?.write(chunk));
-    drain(pipeAt(child, 5), (chunk) => active.activeSession.recorder?.writeAudio(chunk));
     if (active.activeSession.mode === "motion") warmHumanDetect();
   }
+  drain(pipeAt(child, active.outDir ? 5 : 3), (chunk) => {
+    publishLivePcm(chunk, active.deviceId);
+    active.activeSession.recorder?.writeAudio(chunk);
+  });
   if (active.controller.signal.aborted || !currentHub(active)) {
     markFailed(new Error("Live picture stopped before it opened"));
     return;
@@ -466,7 +469,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
         if (!viewer.res.writableEnded) viewer.res.end();
       }
       active.viewers.clear();
-      closeLiveAudio();
+      closeLiveAudio(active.deviceId);
       stopTalk();
     };
     controller.signal.addEventListener("abort", halt);

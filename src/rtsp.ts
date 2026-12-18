@@ -82,11 +82,11 @@ export function spawnRtspPull(url: string, codec: RtspCodec, withRecord: boolean
       "-map", "0:v:0", "-an", "-c", "copy",
       "-bsf:v", bsf,
       "-f", format, "pipe:4",
-      "-map", "0:a:0?", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:5",
     );
   }
+  args.push("-map", "0:a:0?", "-ac", "1", "-ar", "8000", "-f", "s16le", withRecord ? "pipe:5" : "pipe:3");
   return spawn(ffmpegBin(), args, {
-    stdio: withRecord ? ["ignore", "pipe", "pipe", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
+    stdio: withRecord ? ["ignore", "pipe", "pipe", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe", "pipe"],
     windowsHide: true,
   });
 }
