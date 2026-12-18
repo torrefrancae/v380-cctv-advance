@@ -1,8 +1,8 @@
 # V380 CCTV Advance
 
-Local-network CCTV for V380 cameras. One process decrypts the camera, fans a live picture out to every open browser, records only when motion earns it, and runs person and face detection on the PC. Nothing is uploaded to a vendor cloud. Camera passwords stay on this machine and never enter the repository.
+Local-network CCTV for more than one camera protocol. One process speaks a V380 camera's own session and opens an ONVIF camera over RTSP, fans each live picture out to every open browser, records only when motion earns it, and runs person and face detection on the PC. Nothing is uploaded to a vendor cloud. Camera passwords stay on this machine and never enter the repository.
 
-The same screen is the product on a phone and on a desktop. A wide window gets thumbnail size and sort. A phone gets a stacked live grid and a thumb-sized tab bar. Refresh keeps the tab, the day, and the open still.
+The same screen is the product on a phone and on a desktop. The camera list sits on the title line for Live, Videos, Screenshots, and Faces. **All cameras** puts every lens on one grid that fills the picture area. A wide window gets thumbnail size and sort. A phone gets that same grid and a thumb-sized tab bar. Refresh keeps the camera, the tab, the day, and the open still.
 
 ![Live grid on a wide screen](docs/live.jpg)
 
@@ -15,14 +15,18 @@ Vendor camera apps treat the cloud as the product. This one treats the LAN as th
 What a reader can verify in the source:
 
 - **Protocol, not a wrapper.** UDP discovery, a TCP 8800 session, and an AES-128-ECB password wrap before the secret leaves the PC.
-- **One decrypt, many viewers.** A single HEVC pull is decoded once and fanned out as MJPEG. Extra browser tabs do not open extra camera sessions.
+- **Two protocols, one player.** The same page also finds an ONVIF camera on the LAN, takes its RTSP URI, and draws it as one lens. A host that answers both searches is kept as the ONVIF camera.
+- **Every lens on one grid.** **All cameras** splits a stacked camera into its lenses and places the single-lens camera beside them. The grid uses the whole picture area. Each picture uses the full width of its part. **1**–**4** opens one part. **All** brings every part back. Layout, talk, and volume stay with the camera that supports them.
+- **Each camera keeps its own library.** Videos, Screenshots, and Faces follow the camera in the title list. New clips remember which camera made them. Older clips stay with the original camera. **All cameras** shows the combined library. The address stores the choice.
+- **One decrypt, many viewers.** A single HEVC pull is decoded once and fanned out as MJPEG. Extra browser tabs do not open extra camera sessions. An RTSP camera has its own pull, decoded once the same way.
 - **Motion with a budget.** A custom 160×90 frame diff. Percent and minimum-seconds gates drop short bursts. A softer continue window holds the file after motion fades.
 - **Two on-device models.** COCO-SSD (`lite_mobilenet_v2`, TensorFlow.js on CPU) finds a person while motion is hot and force-keeps the clip. BlazeFace later crops faces from those stills into collections.
 - **One responsive UI.** Live layouts, day/hour libraries, and a still viewer share one page. The address remembers where you were.
 
 ## Highlights
 
-- **Live layouts.** Grid is the default: one column on a phone, two across with the third centered on a wide screen. Vertical, Horizontal, Focus, and Pair are one tap away. 1 / 2 / 3 opens a single lens. A saved clip opens in those same layouts.
+- **Camera list on the title.** Live, Videos, Screenshots, and Faces share one dropdown. Watch one camera, or choose **All cameras**. The address stores that choice, so a refresh opens the same camera.
+- **Live layouts.** Grid is the default: one column on a phone, two across with the third centered on a wide screen. Vertical, Horizontal, Focus, and Pair are one tap away. On one stacked camera, **1** / **2** / **3** opens a single lens. On **All cameras**, **1**–**4** opens one part and **All** restores the grid. A saved clip opens in those same layouts.
 - **Scrub the motion.** Play and the clock sit on either side of the motion chart. Drag the chart and the clip follows. A clip with no graph still has the track.
 - **Motion readout while it is happening.** The badge shows percent, qualified seconds, and file size. Gray until the minimum time is met or a person is seen, then red. A person adds a score.
 - **Videos.** Day and hour groups, Motion / Streamed / Person marks, download and delete. Wide screens add Small, Medium, Large and Newest / Oldest.
@@ -42,11 +46,11 @@ What a reader can verify in the source:
 
 | Screen | Role |
 | --- | --- |
-| **Live** | Responsive multi-lens layouts, motion qualify badge, person score |
-| **Videos** | Day and hour groups, size and sort on a wide screen, the same layouts inside a clip, motion chart as the scrubber |
-| **Screenshots** | Person stills, multi-frame filmstrip, older / newer inside the hour |
-| **Faces** | BlazeFace crops grouped from screenshots, same day and hour browser |
-| **Setup** | Cameras, recording, person check, notice sound, face scan, keep window |
+| **Live** | One camera or every lens on one grid, layout, talk, volume, motion qualify badge, person score |
+| **Videos** | The selected camera's day and hour groups, size and sort on a wide screen, the same layouts inside a clip, motion chart as the scrubber |
+| **Screenshots** | That camera's person stills, multi-frame filmstrip, older / newer inside the hour |
+| **Faces** | BlazeFace crops from that camera's screenshots, same day and hour browser |
+| **Setup** | V380 and ONVIF cameras, recording, person check, notice sound, face scan, keep window |
 
 Open `http://localhost:8787` or `http://127.0.0.1:8787`. The address keeps the screen: tab, day, hour, and the still you had open.
 
@@ -54,7 +58,7 @@ Open `http://localhost:8787` or `http://127.0.0.1:8787`. The address keeps the s
 
 | Section | What you configure |
 | --- | --- |
-| **Cameras** | Name, IP, device id, device username and password, find, scan, check, remove |
+| **Cameras** | A V380 device login, or an ONVIF camera found on the network and opened over RTSP as one lens. Name, find, check, remove |
 | **Recording** | Off / Motion / Continuous, motion percent, minimum seconds, continue window |
 | **Person** | Detect on/off, score, rescan seconds (default 10), notice sound, Play / Upload MP3 |
 | **Storage** | Save folder, how long local videos are kept |
@@ -152,19 +156,22 @@ The script uses an iPhone 16 viewport (393×852, 3×) and opens the oldest saved
 flowchart LR
   page[Phone and desktop UI]
   service[Live service]
-  camera[V380 camera]
+  v380[V380 camera]
+  onvif[ONVIF camera]
   files[MP4, stills, face crops]
   page --> service
-  service -->|"TCP 8800"| camera
+  service -->|"TCP 8800"| v380
+  service -->|"RTSP"| onvif
   service -->|"live, motion, person, faces"| files
 ```
 
-1. UDP discovery finds cameras on the LAN.
-2. Login on TCP 8800. The password is wrapped with AES-128-ECB before it leaves the PC.
-3. Live decrypts HEVC once, fans MJPEG to browsers, and tees motion-gated or continuous MP4s.
-4. Motion diffs low-res gray frames. Short bursts drop unless a person is found. The continue window holds after motion fades.
+1. UDP discovery finds V380 cameras. WS-Discovery finds ONVIF cameras on the same LAN.
+2. V380 login is on TCP 8800. The password is wrapped with AES-128-ECB before it leaves the PC. ONVIF uses the camera's RTSP URI. A camera with no login stays that way.
+3. Each camera has its own live pull. A stacked frame is split into lenses for **All cameras**. A single lens is drawn at the full width of its part. MJPEG is fanned out to browsers, and motion-gated or continuous MP4s are teed to disk with the camera id.
+4. Motion diffs low-res gray frames. Short bursts drop unless a person is found. The continue window holds after motion fades. Both cameras use the same motion, person, and face settings.
 5. While motion is hot, the person detector rescans on an interval, force-keeps the clip, and appends stills under one Screenshots thumbnail.
 6. A separate face pass crops those stills with BlazeFace and groups them by burst.
+7. Videos, Screenshots, and Faces list only the camera in the address. **All cameras** lists both.
 
 ## Stack
 
@@ -208,7 +215,10 @@ GitHub Actions on `windows-latest` builds `V380Live-Setup.exe` on `main` pushes 
 | Path | Role |
 | --- | --- |
 | `src/server.ts` | HTTP API and the page |
-| `src/session.ts` | Discovery, login, media key |
+| `src/session.ts` | V380 discovery, login, media key |
+| `src/onvif.ts` | ONVIF discovery and stream URI |
+| `src/rtsp.ts` | RTSP pull for a single-lens camera |
+| `src/library-camera.ts` | Which clips, stills, and faces belong to which camera |
 | `src/features.ts` | Feature flags (SD sync off) |
 | `src/cctv-day.ts` | Per-day `cctv.json` |
 | `src/live.ts` | Live hub, MJPEG fan-out, motion tee, person scan |

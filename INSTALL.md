@@ -1,6 +1,6 @@
 # Install V380 CCTV Advance on Windows
 
-This installs the program that watches a V380 camera on the same network, shows it live, and records motion or continuous clips as MP4 files on this PC.
+This installs the program that watches cameras on the same network, shows them live, and records motion or continuous clips as MP4 files on this PC. It speaks the V380 protocol and can add an ONVIF camera over RTSP from Setup.
 
 The setup file is not signed by Microsoft. The browser and Windows warn about that. Choose the keep and run options below. The file is the latest installer from this project:
 
