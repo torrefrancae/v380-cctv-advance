@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { ServerResponse } from "node:http";
+import type { Readable } from "node:stream";
 import { ffmpegBin } from "./app-root.js";
 import { detectHumanInJpeg, lastHumanDetect, warmHumanDetect } from "./human-detect.js";
 import { saveHumanShot } from "./human-shots.js";
@@ -7,6 +8,7 @@ import { LiveRecorder } from "./live-record.js";
 import { isLiveRecordEnabled, readLiveSettings, type LiveRecordMode } from "./live-settings.js";
 import { MotionDetector } from "./motion.js";
 import { closeLiveAudio, livePcm } from "./live-audio.js";
+import { probeRtsp, rtspUrl, spawnRtspPull, type RtspCodec } from "./rtsp.js";
 import { decryptVideo, login, mediaKey, openCamera, type CameraConfig, type CameraSocket } from "./session.js";
 import { stopTalk, type TalkAuth } from "./talk.js";
 
@@ -274,10 +276,11 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
   });
 }
 
-function attachMotionReader(child: ChildProcess, active: LiveHub, activeSession: LiveSession) {
+function attachMotionReader(stream: Readable | null, active: LiveHub, activeSession: LiveSession) {
+  if (!stream) return;
   const need = MOTION_WIDTH * MOTION_HEIGHT;
   let pending = Buffer.alloc(0);
-  child.stdout?.on("data", (chunk: Buffer) => {
+  stream.on("data", (chunk: Buffer) => {
     if (!activeSession.motion || activeSession.mode !== "motion") {
       pending = Buffer.alloc(0);
       return;
@@ -328,6 +331,60 @@ function clearHubIdle(active: LiveHub) {
   active.idleTimer = null;
 }
 
+function pipeAt(child: ChildProcess, index: number): Readable | null {
+  const pipe = child.stdio[index];
+  return pipe && typeof (pipe as Readable).on === "function" ? pipe as Readable : null;
+}
+
+function drain(stream: Readable | null, write: (chunk: Buffer) => void) {
+  stream?.on("data", (chunk: Buffer) => write(chunk));
+  stream?.on("error", () => undefined);
+}
+
+async function runRtsp(
+  active: LiveHub,
+  config: CameraConfig,
+  codec: RtspCodec,
+  markReady: () => void,
+  markFailed: (error: unknown) => void,
+) {
+  if (active.controller.signal.aborted || hub !== active) {
+    markFailed(new Error("Live picture stopped before it opened"));
+    return;
+  }
+  const child = spawnRtspPull(rtspUrl(config), codec, Boolean(active.outDir));
+  active.viewChild = child;
+  let ffmpegError = "";
+  child.stderr?.on("data", (chunk: Buffer) => {
+    ffmpegError = (ffmpegError + chunk.toString()).slice(-500);
+  });
+  child.on("close", (code) => {
+    if (code && code !== 255 && ffmpegError) console.error(ffmpegError.trim());
+    if (hub === active) stopLive();
+  });
+  child.on("error", (error) => markFailed(error));
+  attachViewPublisher(child, active);
+  if (active.outDir) {
+    attachMotionReader(pipeAt(child, 3), active, active.activeSession);
+    drain(pipeAt(child, 4), (chunk) => active.activeSession.recorder?.write(chunk));
+    drain(pipeAt(child, 5), (chunk) => active.activeSession.recorder?.writeAudio(chunk));
+    if (active.activeSession.mode === "motion") warmHumanDetect();
+  }
+  if (active.controller.signal.aborted || hub !== active) {
+    markFailed(new Error("Live picture stopped before it opened"));
+    return;
+  }
+  markReady();
+  await new Promise<void>((resolve) => {
+    if (active.controller.signal.aborted) {
+      resolve();
+      return;
+    }
+    active.controller.signal.addEventListener("abort", () => resolve(), { once: true });
+    child.on("close", () => resolve());
+  });
+}
+
 function scheduleHubIdle(active: LiveHub) {
   clearHubIdle(active);
   if (active.viewers.size > 0 || hub !== active) return;
@@ -345,10 +402,11 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
   }
   const controller = new AbortController();
   const settings = readLiveSettings();
+  const codec: RtspCodec | "hevc" = config.protocol === "rtsp" ? await probeRtsp(rtspUrl(config)) : "hevc";
   const activeSession: LiveSession = {
     outDir: outDir || "",
     mode: settings.mode,
-    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode) : null,
+    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode, codec === "h264" ? "h264" : "hevc") : null,
     motion: settings.mode === "motion"
       ? new MotionDetector(settings.motionSensitivity, settings.motionMinPercent)
       : null,
@@ -395,6 +453,10 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
     };
     controller.signal.addEventListener("abort", halt);
     try {
+      if (config.protocol === "rtsp") {
+        await runRtsp(active, config, codec === "h264" ? "h264" : "hevc", markReady, markFailed);
+        return;
+      }
       const opened = await openLive(config);
       if (controller.signal.aborted || hub !== active) {
         opened.socket.close();
@@ -417,7 +479,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
         active.motionChild = spawnMotionFfmpeg();
         active.motionChild.stderr?.on("data", () => undefined);
         active.motionChild.on("error", () => undefined);
-        attachMotionReader(active.motionChild, active, activeSession);
+        attachMotionReader(active.motionChild.stdout, active, activeSession);
         if (settings.mode === "motion") warmHumanDetect();
       }
       attachViewPublisher(active.viewChild, active);

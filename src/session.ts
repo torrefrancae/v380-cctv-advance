@@ -13,6 +13,9 @@ export interface CameraConfig {
   deviceId: number;
   username: string;
   password: string;
+  protocol?: "v380" | "rtsp";
+  rtspPath?: string;
+  lenses?: number;
 }
 
 export interface FoundCamera {

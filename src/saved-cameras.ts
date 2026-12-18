@@ -9,6 +9,9 @@ export interface SavedCamera {
   port: number;
   username: string;
   password: string;
+  protocol: "v380" | "rtsp";
+  rtspPath: string;
+  lenses: number;
 }
 
 function file(): string {
@@ -19,7 +22,27 @@ function readAll(): SavedCamera[] {
   try {
     const parsed = JSON.parse(fs.readFileSync(file(), "utf8")) as SavedCamera[];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((camera) => Number.isInteger(camera.id) && camera.id > 0 && camera.username && camera.password);
+    return parsed.flatMap((camera) => {
+      const id = Number(camera.id);
+      const host = String(camera.host || "").trim();
+      const protocol = camera.protocol === "rtsp" ? "rtsp" : "v380";
+      const username = String(camera.username || "").trim();
+      const password = String(camera.password || "");
+      if (!Number.isInteger(id) || id <= 0 || !host) return [];
+      if (protocol === "v380" && (!username || !password)) return [];
+      const port = Number(camera.port || (protocol === "rtsp" ? 554 : 8800));
+      return [{
+        id,
+        name: String(camera.name || `Camera ${id}`),
+        host,
+        port,
+        username,
+        password,
+        protocol,
+        rtspPath: protocol === "rtsp" ? String(camera.rtspPath || "/live/ch00_0") : "",
+        lenses: protocol === "rtsp" ? 1 : 0,
+      }];
+    });
   } catch {
     return [];
   }
@@ -50,15 +73,29 @@ export function rememberCamera(camera: SavedCamera): SavedCamera {
   const username = camera.username.trim();
   const host = camera.host.trim();
   const name = camera.name.trim() || `Camera ${id}`;
-  const port = Number(camera.port || 8800);
+  const protocol = camera.protocol === "rtsp" ? "rtsp" : "v380";
+  const port = Number(camera.port || (protocol === "rtsp" ? 554 : 8800));
+  const rtspPath = protocol === "rtsp"
+    ? (camera.rtspPath?.trim().startsWith("/") ? camera.rtspPath.trim() : `/${camera.rtspPath?.trim() || "live/ch00_0"}`)
+    : "";
   if (!Number.isInteger(id) || id <= 0) throw new Error("Enter the camera device id");
   if (!host) throw new Error("Enter the camera IP address");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Enter a valid port");
   const cameras = readAll();
   const existing = cameras.find((item) => item.id === id);
   const password = camera.password || existing?.password || "";
-  if (!username || !password) throw new Error("Enter the username and device password");
-  const next: SavedCamera = { id, name, host, port, username, password };
+  if (protocol === "v380" && (!username || !password)) throw new Error("Enter the username and device password");
+  const next: SavedCamera = {
+    id,
+    name,
+    host,
+    port,
+    username,
+    password,
+    protocol,
+    rtspPath,
+    lenses: protocol === "rtsp" ? 1 : 0,
+  };
   const rest = cameras.filter((item) => item.id !== id);
   writeAll([...rest, next].sort((a, b) => a.name.localeCompare(b.name)));
   return next;

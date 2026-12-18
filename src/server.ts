@@ -8,6 +8,8 @@ import { spawn } from "node:child_process";
 import { appRoot } from "./app-root.js";
 import { ensureFfmpeg, ffmpegStatus } from "./ffmpeg-setup.js";
 import { recentDays, runSync, type SyncEvent } from "./job.js";
+import { discoverOnvif } from "./onvif.js";
+import { probeRtsp, rtspUrl } from "./rtsp.js";
 import { discover, login, type CameraConfig } from "./session.js";
 import { cancelPreview, clipInfo, dayFolder, pipeDownload, pipeFile, previewFile, previewStatus, resolveClip, resolveDownload, resolveOutDir } from "./media.js";
 import { readCctvDay } from "./cctv-day.js";
@@ -54,6 +56,9 @@ interface StartBody {
   fromApp?: boolean;
   keepAmount?: number | string;
   keepUnit?: string;
+  protocol?: string;
+  rtspPath?: string;
+  lenses?: number;
 }
 
 const listeners = new Set<http.ServerResponse>();
@@ -146,17 +151,27 @@ function resolveHumanSoundPath(): { file: string; custom: boolean } {
 
 async function cameraFrom(body: StartBody): Promise<CameraConfig> {
   const deviceId = Number(body.deviceId);
+  if (!Number.isInteger(deviceId) || deviceId <= 0) throw new Error("Enter the camera device id");
+  const kept = savedCamera(deviceId);
+  const protocol = body.protocol === "rtsp" || kept?.protocol === "rtsp" ? "rtsp" : "v380";
   let host = (body.host ?? "").trim();
   let username = (body.username ?? "").trim();
   let password = body.password ?? "";
-  let port = Number(body.port || 8800);
-  if (!Number.isInteger(deviceId) || deviceId <= 0) throw new Error("Enter the camera device id");
-  const kept = savedCamera(deviceId);
+  let port = Number(body.port || 0);
+  let rtspPath = (body.rtspPath ?? "").trim();
   if (kept) {
     host = host || kept.host;
     username = username || kept.username;
     password = password || kept.password;
-    if (!body.port) port = kept.port;
+    if (!port) port = kept.port;
+    rtspPath = rtspPath || kept.rtspPath;
+  }
+  if (protocol === "rtsp") {
+    if (!host) throw new Error("Enter the camera IP address");
+    if (!port) port = 554;
+    if (!rtspPath.startsWith("/")) rtspPath = `/${rtspPath || "live/ch00_0"}`;
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Enter a valid port");
+    return { host, port, deviceId, username, password, protocol: "rtsp", rtspPath, lenses: 1 };
   }
   if (!username || !password || !host) {
     const saved = await deviceFromV380(deviceId);
@@ -164,19 +179,21 @@ async function cameraFrom(body: StartBody): Promise<CameraConfig> {
       host = host || saved.host;
       username = username || saved.username;
       password = password || saved.password;
-      if (!body.port) port = saved.port;
+      if (!port) port = saved.port;
     }
   }
+  if (!port) port = 8800;
   if (!host) throw new Error("Enter the camera IP address");
   if (!username || !password) throw new Error("Enter the username and device password");
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Enter a valid port");
-  return { host, port, deviceId, username, password };
+  return { host, port, deviceId, username, password, protocol: "v380" };
 }
 
 async function startSync(body: StartBody) {
   if (!SD_SYNC_ENABLED) throw new Error("SD card syncing is turned off");
   if (active) throw new Error("A download is already running");
   const config = await cameraFrom(body);
+  if (config.protocol === "rtsp") throw new Error("This camera has no SD card to download");
   rememberCamera({
     id: config.deviceId,
     name: body.name?.trim() || savedCamera(config.deviceId)?.name || `Camera ${config.deviceId}`,
@@ -184,6 +201,9 @@ async function startSync(body: StartBody) {
     port: config.port,
     username: config.username,
     password: config.password,
+    protocol: "v380",
+    rtspPath: "",
+    lenses: 0,
   });
   await ensureFfmpeg();
   const date = (body.date ?? "").trim();
@@ -573,6 +593,9 @@ const handleRequest: http.RequestListener = async (req, res) => {
         port: config.port,
         username: config.username,
         password: config.password,
+        protocol: config.protocol === "rtsp" ? "rtsp" : "v380",
+        rtspPath: config.rtspPath || "",
+        lenses: config.protocol === "rtsp" ? 1 : 0,
       });
       send(res, 200, { ok: true, id: camera.id, name: camera.name });
       return;
@@ -584,7 +607,22 @@ const handleRequest: http.RequestListener = async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/discover") {
       const known = savedIds();
-      const cameras = (await discover(2000)).filter((camera) => !known.has(camera.id));
+      const [v380, onvif] = await Promise.all([
+        discover(2000).catch(() => []),
+        discoverOnvif(2000).catch(() => []),
+      ]);
+      const cameras = [
+        ...v380.filter((camera) => !known.has(camera.id)).map((camera) => ({
+          id: camera.id,
+          name: `Camera ${camera.id}`,
+          host: camera.ip,
+          ip: camera.ip,
+          port: camera.port,
+          protocol: "v380" as const,
+          lenses: 0,
+        })),
+        ...onvif.filter((camera) => !known.has(camera.id)),
+      ];
       send(res, 200, { cameras });
       return;
     }
@@ -608,7 +646,13 @@ const handleRequest: http.RequestListener = async (req, res) => {
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/login") {
-      const session = await login(await cameraFrom(await readJson(req)));
+      const config = await cameraFrom(await readJson(req));
+      if (config.protocol === "rtsp") {
+        await probeRtsp(rtspUrl(config));
+        send(res, 200, { ok: true, protocol: "rtsp" });
+        return;
+      }
+      const session = await login(config);
       send(res, 200, { ok: true, version: session.version });
       return;
     }
@@ -792,10 +836,13 @@ const handleRequest: http.RequestListener = async (req, res) => {
       const outDir = resolveOutDir(url.searchParams.get("outDir") ?? undefined);
       await streamLive({
         host: camera.host,
-        port: camera.port || 8800,
+        port: camera.port || (camera.protocol === "rtsp" ? 554 : 8800),
         deviceId: camera.id,
         username: camera.username,
         password: camera.password,
+        protocol: camera.protocol,
+        rtspPath: camera.rtspPath,
+        lenses: camera.lenses,
       }, res, closed.signal, outDir);
       return;
     }
