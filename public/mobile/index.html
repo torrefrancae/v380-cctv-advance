@@ -68,6 +68,7 @@
     #top { padding: 6px 16px 8px; }
     #shell.live #top { background: var(--stage); }
     #brand {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -116,8 +117,8 @@
     }
     #tabs { position: relative; z-index: 5; }
     #shell.live #main { overflow: hidden; background: var(--stage); display: flex; }
-    #shell.full { grid-template-rows: minmax(0, 1fr) auto; }
-    #shell.full #top { display: none; }
+    #shell.full { grid-template-rows: auto minmax(0, 1fr) auto; }
+    #shell.full #pills { display: none; }
     #tabs {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -166,14 +167,13 @@
       gap: 6px;
       z-index: 2;
     }
-    .stage:has(.camera-pick) .badges { top: 56px; }
     .camera-pick {
       position: absolute;
-      top: 12px;
       left: 50%;
-      transform: translateX(-50%);
-      z-index: 4;
-      max-width: min(78vw, 320px);
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 2;
+      width: min(52vw, 280px);
     }
     .camera-pick select {
       appearance: none;
@@ -182,12 +182,12 @@
       padding: 0 34px 0 16px;
       border: 0;
       border-radius: 999px;
-      background: rgba(0, 0, 0, 0.72);
+      background: rgba(255, 255, 255, 0.16);
       color: #fff;
+      font-size: 16px;
       font-weight: 700;
       text-align: center;
       text-align-last: center;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     }
     .camera-pick::after {
       content: "";
@@ -1291,8 +1291,8 @@
     }
 
     function paintCameraPick() {
-      const stage = document.querySelector("#main .stage");
-      const show = state.tab === "live" && !state.overlay && state.cameras.length > 1 && stage;
+      const brand = document.querySelector("#brand");
+      const show = state.tab === "live" && !state.overlay && state.cameras.length > 1;
       let pick = document.querySelector("#camera-pick");
       if (!show) {
         if (pick) pick.remove();
@@ -1310,8 +1310,8 @@
           useCamera(id);
         });
         pick.append(select);
-        stage.append(pick);
       }
+      if (pick.parentElement !== brand) brand.append(pick);
       const select = pick.querySelector("select");
       const key = state.cameras.map((item) => item.id + ":" + (item.name || "") + ":" + (item.protocol || "")).join("|");
       if (select.dataset.key !== key) {
