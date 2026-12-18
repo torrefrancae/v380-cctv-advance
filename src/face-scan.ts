@@ -4,6 +4,7 @@ import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { appRoot } from "./app-root.js";
 import { faceSourceKey, replaceFacesForSource } from "./face-shots.js";
+import { readSidecarCamera } from "./library-camera.js";
 import { listHumanShots } from "./human-shots.js";
 import { readLiveSettings } from "./live-settings.js";
 import { resolveOutDir } from "./media.js";
@@ -188,6 +189,7 @@ export async function runFaceScan(outDir?: string): Promise<{ scanned: number; s
         outDir,
         frame.file,
         crops.map((crop) => ({ jpeg: crop.jpeg, score: crop.score })),
+        readSidecarCamera(frame.full) || 0,
       );
       state.scanned[frame.file] = frame.mtimeMs;
       scanned += 1;

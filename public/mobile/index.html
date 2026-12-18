@@ -1121,11 +1121,23 @@
       rememberCamera(id);
       lensPick = 0;
       if (!viewingAll() && (camera()?.protocol === "rtsp" || camera()?.lenses === 1)) lensCount = 1;
+      resetLibraries();
       paintChrome();
       if (state.tab === "live") paintLive();
+      else if (state.tab === "videos" || state.tab === "shots" || state.tab === "faces") paintLibrary(state.tab);
       else paintLens();
       if (state.tab === "setup") paintSetup();
       syncLive();
+    }
+
+    function resetLibraries() {
+      for (const name of ["videos", "shots", "faces"]) {
+        libraryGen[name] += 1;
+        const lib = libraries[name];
+        state[lib.list] = null;
+        state[lib.ready] = {};
+        state[lib.days] = [];
+      }
     }
 
     function dayChipLabel(iso) {
@@ -2439,7 +2451,17 @@
     function libraryParams(day) {
       const params = new URLSearchParams({ outDir: state.outDir });
       if (day) params.set("day", day);
+      if (state.cameraId && state.cameraId !== "all") params.set("camera", String(state.cameraId));
       return params;
+    }
+
+    function libraryEmpty(lib) {
+      const current = camera();
+      if (!current) return lib.empty;
+      const name = current.name || "this camera";
+      if (lib.noun === "video") return "No videos yet for " + name + ".";
+      if (lib.noun === "screenshot") return "No screenshots yet for " + name + ".";
+      return "No faces yet for " + name + ".";
     }
 
     async function fetchLibraryDay(name, day, gen, quiet) {
@@ -2524,7 +2546,7 @@
         const page = el("div", "page");
         if (lib.scan) page.append(scanButton());
         const card = el("section", "card");
-        card.append(el("p", "empty", lib.empty));
+        card.append(el("p", "empty", libraryEmpty(lib)));
         if (name === "videos") {
           const button = el("button", "primary block", "Go to Live");
           button.type = "button";

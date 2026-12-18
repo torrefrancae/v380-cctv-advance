@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { sameLibraryCamera, type LibraryCamera } from "./library-camera.js";
 import { resolveOutDir } from "./media.js";
 
 /** Grouped frame: day/humans/HHMMSS/000.jpg */
@@ -30,21 +31,30 @@ function metaPath(full: string): string {
   return `${full}.json`;
 }
 
-function readScore(full: string): number {
+function readShotMeta(full: string): { score: number; cameraId?: number } {
   try {
-    const raw = JSON.parse(fs.readFileSync(metaPath(full), "utf8")) as { score?: number };
+    const raw = JSON.parse(fs.readFileSync(metaPath(full), "utf8")) as { score?: number; cameraId?: number };
     const score = Number(raw.score);
-    if (Number.isFinite(score) && score > 0) return Math.round(Math.min(1, score) * 1000) / 1000;
+    const cameraId = Number(raw.cameraId);
+    return {
+      score: Number.isFinite(score) && score > 0 ? Math.round(Math.min(1, score) * 1000) / 1000 : 0,
+      cameraId: Number.isInteger(cameraId) && cameraId > 0 ? cameraId : undefined,
+    };
   } catch {
-    /* optional sidecar */
+    return { score: 0 };
   }
-  return 0;
 }
 
-function writeScore(full: string, score: number) {
+function readScore(full: string): number {
+  return readShotMeta(full).score;
+}
+
+function writeScore(full: string, score: number, cameraId = 0) {
   const amount = Math.max(0, Math.min(1, Number(score) || 0));
-  if (amount <= 0) return;
-  fs.writeFileSync(metaPath(full), JSON.stringify({ score: Math.round(amount * 1000) / 1000 }) + "\n");
+  if (amount <= 0 && cameraId <= 0) return;
+  const body: { score: number; cameraId?: number } = { score: Math.round(amount * 1000) / 1000 };
+  if (cameraId > 0) body.cameraId = cameraId;
+  fs.writeFileSync(metaPath(full), JSON.stringify(body) + "\n");
 }
 
 function nextGroupFolder(humansRoot: string, time: string): string {
@@ -124,6 +134,7 @@ export function saveHumanShot(
   score = 0,
   at: Date = new Date(),
   group: string | null = null,
+  cameraId = 0,
 ): SaveHumanShotResult | null {
   if (!jpeg?.length || !outDir) return null;
   const dir = resolveOutDir(outDir);
@@ -147,13 +158,13 @@ export function saveHumanShot(
   const name = nextFrameName(groupDir);
   const full = path.join(groupDir, name);
   fs.writeFileSync(full, jpeg);
-  writeScore(full, score);
+  writeScore(full, score, cameraId);
   const index = Number(name.slice(0, 3));
   const file = `${groupRel}/${name}`;
   return { file, group: groupRel, index };
 }
 
-export function listHumanShots(outDir: string | undefined, day?: string): HumanShot[] {
+export function listHumanShots(outDir: string | undefined, day?: string, camera?: LibraryCamera): HumanShot[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
   const shots: HumanShot[] = [];
@@ -168,6 +179,7 @@ export function listHumanShots(outDir: string | undefined, day?: string): HumanS
         const stat = fs.statSync(full);
         if (stat.size < 64) continue;
         const file = `${date}/humans/${name}`;
+        if (!sameLibraryCamera(readShotMeta(full).cameraId, camera)) continue;
         shots.push({
           file,
           group: file,
@@ -183,6 +195,7 @@ export function listHumanShots(outDir: string | undefined, day?: string): HumanS
       const framesFull = listFrameFiles(full);
       if (!framesFull.length) continue;
       const coverFull = framesFull[0];
+      if (!sameLibraryCamera(readShotMeta(coverFull).cameraId, camera)) continue;
       const coverStat = fs.statSync(coverFull);
       if (coverStat.size < 64) continue;
       const group = `${date}/humans/${name}`;

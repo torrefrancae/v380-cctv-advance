@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { readSidecarCamera, sameLibraryCamera, type LibraryCamera } from "./library-camera.js";
 import { resolveOutDir } from "./media.js";
 
 /** day/faces/<sourceKey>/<nnn>.jpg — sourceKey from humans path without day. */
@@ -31,22 +32,31 @@ function metaPath(full: string): string {
   return `${full}.json`;
 }
 
-function readMeta(full: string): { source?: string; score?: number } {
+function readMeta(full: string): { source?: string; score?: number; cameraId?: number } {
   try {
-    return JSON.parse(fs.readFileSync(metaPath(full), "utf8")) as { source?: string; score?: number };
+    return JSON.parse(fs.readFileSync(metaPath(full), "utf8")) as { source?: string; score?: number; cameraId?: number };
   } catch {
     return {};
   }
 }
 
-function writeMeta(full: string, source: string, score: number) {
-  fs.writeFileSync(
-    metaPath(full),
-    JSON.stringify({
-      source,
-      score: Math.round(Math.max(0, Math.min(1, score)) * 1000) / 1000,
-    }) + "\n",
-  );
+function writeMeta(full: string, source: string, score: number, cameraId = 0) {
+  const body: { source: string; score: number; cameraId?: number } = {
+    source,
+    score: Math.round(Math.max(0, Math.min(1, score)) * 1000) / 1000,
+  };
+  if (cameraId > 0) body.cameraId = cameraId;
+  fs.writeFileSync(metaPath(full), JSON.stringify(body) + "\n");
+}
+
+function faceCamera(full: string, source: string, outDir: string): number | undefined {
+  const tagged = Number(readMeta(full).cameraId);
+  if (Number.isInteger(tagged) && tagged > 0) return tagged;
+  if (!source) return undefined;
+  const human = path.resolve(outDir, source);
+  const root = outDir.endsWith(path.sep) ? outDir : outDir + path.sep;
+  if (!human.startsWith(root)) return undefined;
+  return readSidecarCamera(human);
 }
 
 /** Turn 2026-12-04/humans/002252/000.jpg → 002252-000 */
@@ -104,6 +114,7 @@ export function replaceFacesForSource(
   outDir: string | undefined,
   sourceRel: string,
   crops: Array<{ jpeg: Buffer; score: number }>,
+  cameraId = 0,
 ): string[] {
   const dir = resolveOutDir(outDir);
   const normalized = sourceRel.replaceAll("\\", "/");
@@ -119,13 +130,13 @@ export function replaceFacesForSource(
     const name = nextFaceName(groupDir);
     const full = path.join(groupDir, name);
     fs.writeFileSync(full, crop.jpeg);
-    writeMeta(full, normalized, crop.score);
+    writeMeta(full, normalized, crop.score, cameraId);
     saved.push(`${day}/faces/${key}/${name}`);
   }
   return saved;
 }
 
-export function listFaceShots(outDir: string | undefined, day?: string): FaceShot[] {
+export function listFaceShots(outDir: string | undefined, day?: string, camera?: LibraryCamera): FaceShot[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
   const shots: FaceShot[] = [];
@@ -142,6 +153,7 @@ export function listFaceShots(outDir: string | undefined, day?: string): FaceSho
         if (stat.size < 64) continue;
         const file = path.relative(dir, full).split(path.sep).join("/");
         const meta = readMeta(full);
+        if (!sameLibraryCamera(faceCamera(full, meta.source || "", dir), camera)) continue;
         shots.push({
           file,
           source: meta.source || "",
@@ -158,9 +170,9 @@ export function listFaceShots(outDir: string | undefined, day?: string): FaceSho
 }
 
 /** One thumbnail per Screenshots burst; frames include faces from every 10s sub-still. */
-export function listFaceCollections(outDir: string | undefined, day?: string): FaceCollection[] {
+export function listFaceCollections(outDir: string | undefined, day?: string, camera?: LibraryCamera): FaceCollection[] {
   const byGroup = new Map<string, FaceShot[]>();
-  for (const shot of listFaceShots(outDir, day)) {
+  for (const shot of listFaceShots(outDir, day, camera)) {
     const list = byGroup.get(shot.group) || [];
     list.push(shot);
     byGroup.set(shot.group, list);

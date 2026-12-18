@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { appRoot } from "./app-root.js";
 import { clipClock, keepCutoff, readKeep } from "./keep.js";
+import type { LibraryCamera } from "./library-camera.js";
 import { listClips, resolveClip, resolveOutDir } from "./media.js";
 
 interface RemovedClip {
@@ -73,16 +74,17 @@ export function rememberRemoved(outDir: string, files: string[], manual = false)
   writeRecords(records);
 }
 
-export function listedClips(outDir: string | undefined, now = new Date(), day?: string) {
+export function listedClips(outDir: string | undefined, now = new Date(), day?: string, camera?: LibraryCamera) {
   syncRemoved(outDir, now);
   const dir = resolveOutDir(outDir);
-  const clips = listClips(outDir, day).map((clip) => ({ ...clip, removed: false }));
+  const clips = listClips(outDir, day, camera).map((clip) => ({ ...clip, removed: false }));
   /* Keep-limit auto-deletes stay visible as crossed-out rows so they can be
      fetched again after the keep window is raised. Manual trash deletes stay
      off the list (still blocked from re-download via removed.json). */
   for (const item of readRecords()) {
     if (!sameDir(item.outDir, dir) || item.manual) continue;
     if (day && !item.file.startsWith(`${day}/`)) continue;
+    if (camera?.id && !camera.legacy) continue;
     if (clips.some((clip) => clip.file.replaceAll("\\", "/") === item.file)) continue;
     clips.push({
       file: item.file,
