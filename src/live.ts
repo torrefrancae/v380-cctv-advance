@@ -25,12 +25,13 @@ interface LiveSession {
 
 let session: LiveSession | null = null;
 
-export function stopLive() {
-  const active = hub;
-  if (!active) return;
-  hub = null;
-  if (active.idleTimer) clearTimeout(active.idleTimer);
-  active.controller.abort();
+export function stopLive(deviceId?: number) {
+  const list = deviceId == null ? [...hubs.values()] : [hubs.get(deviceId)].filter((item): item is LiveHub => Boolean(item));
+  for (const active of list) {
+    hubs.delete(active.deviceId);
+    if (active.idleTimer) clearTimeout(active.idleTimer);
+    active.controller.abort();
+  }
 }
 
 export function liveMotionPercent(): number {
@@ -43,14 +44,23 @@ export function liveHumanDetect() {
 }
 
 export function liveTalkAuth(): TalkAuth | null {
-  if (!hub?.talk) return null;
-  return { config: hub.config, ticket: hub.talk.ticket, version: hub.talk.version, key: hub.talk.key };
+  for (const active of hubs.values()) {
+    if (!active.talk) continue;
+    return { config: active.config, ticket: active.talk.ticket, version: active.talk.version, key: active.talk.key };
+  }
+  return null;
 }
 
 export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
-  const current = session;
   const settings = readLiveSettings();
-  if (!current?.outDir) return settings.mode;
+  const sessions = [...hubs.values()].map((item) => item.activeSession);
+  if (!sessions.length) return settings.mode;
+  for (const current of sessions) await applySessionPreference(current, settings);
+  return settings.mode;
+}
+
+async function applySessionPreference(current: LiveSession, settings: ReturnType<typeof readLiveSettings>): Promise<void> {
+  if (!current.outDir) return;
   current.mode = settings.mode;
   if (settings.mode === "off") {
     if (current.recorder) {
@@ -59,7 +69,7 @@ export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
       await saving.stop();
     }
     current.motion = null;
-    return settings.mode;
+    return;
   }
   if (!current.recorder) {
     current.recorder = new LiveRecorder(current.outDir, settings.mode);
@@ -78,7 +88,6 @@ export async function applyLiveRecordPreference(): Promise<LiveRecordMode> {
   } else {
     current.motion = null;
   }
-  return settings.mode;
 }
 
 function startCode(data: Buffer): number {
@@ -188,7 +197,11 @@ interface LiveHub {
   idleTimer: ReturnType<typeof setTimeout> | null;
 }
 
-let hub: LiveHub | null = null;
+const hubs = new Map<number, LiveHub>();
+
+function currentHub(active: LiveHub): boolean {
+  return hubs.get(active.deviceId) === active;
+}
 
 function jpegPacket(jpeg: Buffer): Buffer {
   return Buffer.concat([
@@ -230,7 +243,7 @@ function broadcastJpeg(active: LiveHub, jpeg: Buffer) {
 function attachViewPublisher(child: ChildProcess, active: LiveHub) {
   let pending = Buffer.alloc(0);
   child.stdout?.on("data", (chunk: Buffer) => {
-    if (hub !== active) return;
+    if (!currentHub(active)) return;
     pending = Buffer.concat([pending, chunk]);
     if (pending.length > 1_500_000) {
       const at = pending.lastIndexOf(SOI);
@@ -263,7 +276,7 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
   const jpeg = active.lastJpeg;
   if (!jpeg?.length) return;
   void detectHumanInJpeg(jpeg).then((result) => {
-    if (hub !== active) return;
+    if (!currentHub(active)) return;
     if (!result.found) {
       recorder.clearHumanVisible();
       return;
@@ -348,7 +361,7 @@ async function runRtsp(
   markReady: () => void,
   markFailed: (error: unknown) => void,
 ) {
-  if (active.controller.signal.aborted || hub !== active) {
+  if (active.controller.signal.aborted || !currentHub(active)) {
     markFailed(new Error("Live picture stopped before it opened"));
     return;
   }
@@ -360,7 +373,7 @@ async function runRtsp(
   });
   child.on("close", (code) => {
     if (code && code !== 255 && ffmpegError) console.error(ffmpegError.trim());
-    if (hub === active) stopLive();
+    if (currentHub(active)) stopLive(active.deviceId);
   });
   child.on("error", (error) => markFailed(error));
   attachViewPublisher(child, active);
@@ -370,7 +383,7 @@ async function runRtsp(
     drain(pipeAt(child, 5), (chunk) => active.activeSession.recorder?.writeAudio(chunk));
     if (active.activeSession.mode === "motion") warmHumanDetect();
   }
-  if (active.controller.signal.aborted || hub !== active) {
+  if (active.controller.signal.aborted || !currentHub(active)) {
     markFailed(new Error("Live picture stopped before it opened"));
     return;
   }
@@ -387,18 +400,18 @@ async function runRtsp(
 
 function scheduleHubIdle(active: LiveHub) {
   clearHubIdle(active);
-  if (active.viewers.size > 0 || hub !== active) return;
+  if (active.viewers.size > 0 || !currentHub(active)) return;
   active.idleTimer = setTimeout(() => {
-    if (hub !== active || active.viewers.size > 0) return;
-    stopLive();
+    if (!currentHub(active) || active.viewers.size > 0) return;
+    stopLive(active.deviceId);
   }, HUB_IDLE_MS);
 }
 
 async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> {
-  if (hub && hub.deviceId !== config.deviceId) stopLive();
-  if (hub && hub.deviceId === config.deviceId) {
-    if (outDir && !hub.outDir) hub.outDir = outDir;
-    return hub;
+  const existing = hubs.get(config.deviceId);
+  if (existing) {
+    if (outDir && !existing.outDir) existing.outDir = outDir;
+    return existing;
   }
   const controller = new AbortController();
   const settings = readLiveSettings();
@@ -429,7 +442,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
     running: Promise.resolve(),
     idleTimer: null,
   };
-  hub = active;
+  hubs.set(config.deviceId, active);
   let markReady: () => void = () => undefined;
   let markFailed: (error: unknown) => void = () => undefined;
   active.ready = new Promise<void>((resolve, reject) => {
@@ -458,7 +471,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
         return;
       }
       const opened = await openLive(config);
-      if (controller.signal.aborted || hub !== active) {
+      if (controller.signal.aborted || !currentHub(active)) {
         opened.socket.close();
         markFailed(new Error("Live picture stopped before it opened"));
         return;
@@ -473,7 +486,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
       });
       active.viewChild.on("close", (code) => {
         if (code && code !== 255 && ffmpegError) console.error(ffmpegError.trim());
-        if (hub === active) stopLive();
+        if (currentHub(active)) stopLive(active.deviceId);
       });
       if (outDir) {
         active.motionChild = spawnMotionFfmpeg();
@@ -501,7 +514,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
       if (session === activeSession) session = null;
       halt();
       if (saving) await saving.stop();
-      if (hub === active) hub = null;
+      if (currentHub(active)) hubs.delete(active.deviceId);
     }
   })();
   return active;
@@ -553,7 +566,7 @@ export async function streamLive(
     if (!res.writableEnded) res.end("Live picture is not ready");
     return;
   }
-  if (close.aborted || hub !== active || active.controller.signal.aborted) {
+  if (close.aborted || !currentHub(active) || active.controller.signal.aborted) {
     if (!res.headersSent) res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
     if (!res.writableEnded) res.end("Live picture is not ready");
     return;

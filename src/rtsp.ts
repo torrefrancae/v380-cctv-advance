@@ -70,7 +70,7 @@ export function spawnRtspPull(url: string, codec: RtspCodec, withRecord: boolean
     "-analyzeduration", "500000",
     "-i", url,
     "-map", "0:v:0", "-an",
-    "-vf", "scale=640:-2,fps=8",
+    "-vf", "scale=1280:-2,fps=8",
     "-q:v", "7",
     "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
   ];
