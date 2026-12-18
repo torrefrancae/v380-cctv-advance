@@ -1133,6 +1133,7 @@
     function resetLibraries() {
       for (const name of ["videos", "shots", "faces"]) {
         libraryGen[name] += 1;
+        libraryBusy[name] = false;
         const lib = libraries[name];
         state[lib.list] = null;
         state[lib.ready] = {};
@@ -2466,7 +2467,7 @@
 
     async function fetchLibraryDay(name, day, gen, quiet) {
       const lib = libraries[name];
-      const key = name + "\0" + day;
+      const key = name + "\0" + day + "\0" + String(state.cameraId || "");
       if ((state[lib.ready] || {})[day]) return;
       const pending = libraryJobs.get(key);
       if (pending) return pending;
