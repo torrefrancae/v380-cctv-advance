@@ -360,6 +360,7 @@
       font-weight: 650;
     }
     .lens button[aria-pressed="true"] { background: #fff; color: #111; }
+    .lens-row[aria-label="Lens"] button[data-lens="0"] { min-width: 48px; }
     .split { position: absolute; inset: 0; display: none; gap: 6px; padding: 8px 8px 132px; }
     .split:not([hidden]) { display: grid; }
     #live-canvas[hidden] { display: none !important; }
@@ -1658,7 +1659,7 @@
 
     function paintLens(root, count) {
       const box = root || document.querySelector("#lens");
-      const total = count || lensCount;
+      const total = count || (viewingAll() ? gridFeeds().length : lensCount);
       if (!box) return;
       const liveBar = box.id === "lens";
       if (total < 2) {
@@ -1696,6 +1697,16 @@
       const picks = el("div", "lens-row");
       picks.setAttribute("role", "group");
       picks.setAttribute("aria-label", "Lens");
+      if (viewingAll() && liveBar) {
+        const all = el("button", "", "All");
+        all.type = "button";
+        all.dataset.action = "lens";
+        all.dataset.lens = "0";
+        all.dataset.short = "All";
+        all.setAttribute("aria-pressed", lensPick === 0 ? "true" : "false");
+        all.setAttribute("aria-label", "Show all cameras");
+        picks.append(all);
+      }
       for (let i = 1; i <= total; i += 1) {
         const button = el("button", "", String(i));
         button.type = "button";
