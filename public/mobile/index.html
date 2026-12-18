@@ -1141,6 +1141,7 @@
       else paintLens();
       if (state.tab === "setup") paintSetup();
       syncLive();
+      rememberRoute("replace");
     }
 
     function resetLibraries() {
@@ -4105,10 +4106,12 @@
 
     window.addEventListener("popstate", () => {
       const params = new URLSearchParams(location.search);
+      const previousCamera = state.cameraId;
       if (state.overlay && !params.get("file")) closeOverlay();
       const tab = applyRoute() || namedTab(location.hash);
       const again = painted === tab;
       setTab(tab, false);
+      if (again && previousCamera !== state.cameraId && tab === "live") paintLive();
       if (again && !state.overlay && (tab === "videos" || tab === "shots" || tab === "faces")) paintLibrary(tab);
       if (pendingFile) restorePending();
     });
@@ -4182,12 +4185,13 @@
     }
 
     function rememberRoute(mode) {
-      if (new URLSearchParams(location.search).get("full") === "1") return;
       if (pendingFile && !state.overlay) return;
+      const current = new URLSearchParams(location.search);
       const params = new URLSearchParams();
       const names = { live: "live", videos: "videos", shots: "screenshots", faces: "faces", setup: "setup" };
       params.set("view", names[state.tab] || "live");
       if (state.cameraId) params.set("camera", String(state.cameraId));
+      if (current.get("full") === "1") params.set("full", "1");
       if (state.tab === "live") params.set("layout", liveLayout);
       const lib = libraries[state.tab];
       if (lib) {
