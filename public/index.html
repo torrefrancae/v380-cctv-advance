@@ -143,7 +143,7 @@
     }
     #tabs button[aria-current="page"] { color: var(--accent); }
     #tabs svg { width: 24px; height: 24px; display: block; }
-    .stage { position: relative; flex: 1; min-height: 0; container-type: size; }
+    .stage { position: relative; flex: 1; min-height: 0; }
     .cam-grid {
       position: absolute;
       inset: 0;
@@ -154,15 +154,8 @@
     }
     .cam-grid.count-2 { grid-template-columns: 1fr 1fr; }
     .cam-grid.count-3, .cam-grid.count-4 { grid-template-columns: 1fr 1fr; }
+    .cam-grid.count-4 { grid-template-rows: 1fr 1fr; }
     .cam-grid.count-3 .cam-cell:last-child { grid-column: 1 / -1; }
-    .cam-grid.squares {
-      inset: 50% auto auto 50%;
-      width: min(100cqw, 100cqh);
-      height: min(100cqw, 100cqh);
-      transform: translate(-50%, -50%);
-      grid-template-columns: 1fr 1fr;
-      grid-template-rows: 1fr 1fr;
-    }
     .cam-cell {
       position: relative;
       min-width: 0;
@@ -190,9 +183,9 @@
       white-space: nowrap;
     }
     @media (max-width: 700px) {
-      .cam-grid:not(.squares) { grid-template-columns: 1fr !important; }
-      .cam-grid:not(.squares) .cam-cell { grid-column: auto !important; }
-      .cam-grid.squares {
+      .cam-grid:not(.count-4) { grid-template-columns: 1fr !important; }
+      .cam-grid:not(.count-4) .cam-cell { grid-column: auto !important; }
+      .cam-grid.count-4 {
         grid-template-columns: 1fr 1fr !important;
         grid-template-rows: 1fr 1fr;
       }
@@ -1344,7 +1337,7 @@
       const stage = el("div", "stage");
       if (viewingAll()) {
         const feeds = gridFeeds();
-        const grid = el("div", "cam-grid count-" + Math.min(feeds.length, 4) + (feeds.length === 4 ? " squares" : ""));
+        const grid = el("div", "cam-grid count-" + Math.min(feeds.length, 4));
         grid.id = "cam-grid";
         for (const feed of feeds) {
           const cell = el("button", "cam-cell");
@@ -1768,7 +1761,7 @@
       };
     }
 
-    function drawPane(canvas, source, index, count, cover) {
+    function drawPane(canvas, source, index, count, fitWidth) {
       const bands = count || lensCount;
       const size = frameSize(source);
       if (!size.width || !size.height) return;
@@ -1785,7 +1778,7 @@
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, width, height);
-      const scale = cover ? Math.max(width / size.width, height / sh) : Math.min(width / size.width, height / sh);
+      const scale = fitWidth ? width / size.width : Math.min(width / size.width, height / sh);
       const dw = size.width * scale;
       const dh = sh * scale;
       ctx.drawImage(source, 0, sy, size.width, sh, (width - dw) / 2, (height - dh) / 2, dw, dh);
