@@ -1038,6 +1038,7 @@
     let soundPost = { live: null, clip: null };
     const volumeTimers = { live: 0, clip: 0 };
     let liveAudioStop = null;
+    let heardCamera = 0;
     let liveAudioCtx = null;
     let liveGain = null;
     let talkMic = null;
@@ -1642,8 +1643,21 @@
       return volumeButton("live");
     }
 
+    function listenCameraId() {
+      if (viewingAll()) {
+        if (lensPick > 0) {
+          const cell = document.querySelector("#cam-grid .cam-cell[data-part='" + lensPick + "']");
+          const id = Number(cell && cell.dataset.id);
+          if (id) return id;
+        }
+        return primaryCamera()?.id || 0;
+      }
+      const id = Number(state.cameraId);
+      return id || 0;
+    }
+
     function canTalk() {
-      const current = viewingAll() ? primaryCamera() : camera();
+      const current = state.cameras.find((item) => item.id === listenCameraId());
       return Boolean(current && current.protocol !== "rtsp");
     }
 
@@ -1888,6 +1902,7 @@
     }
 
     function stopLiveAudio() {
+      heardCamera = 0;
       liveAudioStop?.abort();
       liveAudioStop = null;
       const ctx = liveAudioCtx;
@@ -2051,8 +2066,19 @@
       if (stream) void fetch("/api/live/talk/stop", { method: "POST" }).catch(() => undefined);
     }
 
-    async function playLiveAudio(token) {
+    function syncListen() {
+      const id = listenCameraId();
+      if (!id || !liveWanted()) {
+        stopLiveAudio();
+        return;
+      }
+      if (heardCamera === id && liveAudioStop) return;
+      void playLiveAudio(liveToken, id);
+    }
+
+    async function playLiveAudio(token, id) {
       stopLiveAudio();
+      heardCamera = id;
       const controller = new AbortController();
       liveAudioStop = controller;
       let ctx;
@@ -2065,7 +2091,10 @@
         liveGain = gain;
         await ctx.resume();
         while (token === liveToken && !controller.signal.aborted) {
-          const response = await fetch("/api/live/audio?t=" + Date.now(), { signal: controller.signal, cache: "no-store" });
+          const response = await fetch("/api/live/audio?" + new URLSearchParams({
+          id: String(id),
+          t: String(Date.now()),
+        }), { signal: controller.signal, cache: "no-store" });
           if (!response.ok || !response.body || token !== liveToken) break;
           const reader = response.body.getReader();
           let pending = new Uint8Array(0);
@@ -2172,7 +2201,7 @@
           t: String(Date.now()),
         }), { signal: controller.signal, cache: "no-store" });
         if (!response.ok || !response.body) throw new Error("no picture");
-        if (canTalk()) void playLiveAudio(token);
+        syncListen();
         const reader = response.body.getReader();
         let buf = new Uint8Array(0);
         while (token === liveToken) {
@@ -2317,7 +2346,7 @@
       if (viewingAll()) {
         stopLive(true);
         startGrid();
-        if (canTalk()) void playLiveAudio(liveToken);
+        syncListen();
         placeGrid();
         paintLens(document.querySelector("#lens"), gridFeeds().length);
         startStatusPoll();
@@ -4062,6 +4091,7 @@
         paintLens();
         if (viewingAll()) placeGrid();
         else paintSplit();
+        syncListen();
         scheduleLive();
         if (state.overlay?.type === "clip") {
           paintClipChrome();
@@ -4085,6 +4115,7 @@
         paintLens();
         if (viewingAll()) placeGrid();
         else paintSplit();
+        syncListen();
         scheduleLive();
         if (state.overlay?.type === "clip") {
           paintClipChrome();

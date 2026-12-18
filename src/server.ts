@@ -862,7 +862,7 @@ const handleRequest: http.RequestListener = async (req, res) => {
       res.on("close", () => {
         if (!res.writableEnded) closed.abort();
       });
-      await streamLiveAudio(res, closed.signal);
+      await streamLiveAudio(res, closed.signal, Number(url.searchParams.get("id")) || 0);
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/live/talk") {
