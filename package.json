@@ -1,6 +1,6 @@
 {
   "name": "v380-cctv-advance",
-  "description": "Local-network CCTV for V380 cameras: one HEVC pull, motion-gated recording, and on-device person and face detection.",
+  "description": "Local-network CCTV for V380 and ONVIF cameras: one player, motion-gated recording, and on-device person and face detection.",
   "private": true,
   "type": "module",
   "scripts": {
