@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { appRoot, ffmpegBin } from "./app-root.js";
+import { sameLibraryCamera, type LibraryCamera } from "./library-camera.js";
 import { readOriginMeta, type ClipOrigin, type LiveTrigger } from "./live-record.js";
 import { readCctvDay } from "./cctv-day.js";
 import { mp4Facts } from "./mp4-time.js";
@@ -99,7 +100,7 @@ function wallSeconds(book: ReturnType<typeof readCctvDay>, file: string): number
   return ms / 1000;
 }
 
-export function listClips(outDir: string | undefined, day?: string): SavedClip[] {
+export function listClips(outDir: string | undefined, day?: string, camera?: LibraryCamera): SavedClip[] {
   const dir = resolveOutDir(outDir);
   if (!fs.existsSync(dir)) return [];
   const clips: SavedClip[] = [];
@@ -115,6 +116,7 @@ export function listClips(outDir: string | undefined, day?: string): SavedClip[]
       const stat = fs.statSync(full);
       if (!stat.isFile() || stat.size <= 4096) continue;
       const meta = readOriginMeta(full);
+      if (!sameLibraryCamera(meta.cameraId, camera)) continue;
       const facts = mp4Facts(full, stat.size, stat.mtimeMs);
       const file = `${date}/${name}`;
       let seconds = facts.seconds;

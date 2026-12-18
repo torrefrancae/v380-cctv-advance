@@ -80,6 +80,7 @@ export function readOriginMeta(clip: string): {
   trigger: LiveTrigger | null;
   humanDetected: boolean;
   humanScore: number;
+  cameraId?: number;
 } {
   try {
     const saved = JSON.parse(fs.readFileSync(originFile(clip), "utf8")) as {
@@ -87,9 +88,12 @@ export function readOriginMeta(clip: string): {
       trigger?: string;
       humanDetected?: boolean;
       humanScore?: number;
+      cameraId?: number;
     };
+    const cameraId = Number(saved.cameraId);
+    const tagged = Number.isInteger(cameraId) && cameraId > 0 ? cameraId : undefined;
     if (saved.origin !== "live") {
-      return { origin: "download", trigger: null, humanDetected: false, humanScore: 0 };
+      return { origin: "download", trigger: null, humanDetected: false, humanScore: 0, cameraId: tagged };
     }
     const trigger = saved.trigger === "motion" ? "motion" : "always";
     const humanScore = Math.max(0, Math.min(1, Number(saved.humanScore) || 0));
@@ -98,6 +102,7 @@ export function readOriginMeta(clip: string): {
       trigger,
       humanDetected: Boolean(saved.humanDetected),
       humanScore,
+      cameraId: tagged,
     };
   } catch {
     return { origin: "download", trigger: null, humanDetected: false, humanScore: 0 };
@@ -163,7 +168,12 @@ export class LiveRecorder {
   private humanGroupRel: string | null = null;
   private lastHumanScanAt = 0;
 
-  constructor(private readonly outDir: string, mode: LiveRecordMode = "always", private readonly videoFormat: "hevc" | "h264" = "hevc") {
+  constructor(
+    private readonly outDir: string,
+    mode: LiveRecordMode = "always",
+    private readonly videoFormat: "hevc" | "h264" = "hevc",
+    private readonly cameraId = 0,
+  ) {
     this.applyMotionRules();
     this.setMode(mode);
     this.quietTimer = setInterval(() => this.releaseQuietSegment(), 1000);
@@ -558,6 +568,7 @@ export class LiveRecorder {
               motionMinPercent: minPercent,
               humanDetected: humanKeep,
               humanScore: humanKeep ? humanScore : 0,
+              ...(this.cameraId > 0 ? { cameraId: this.cameraId } : {}),
             });
             const rel = path.relative(this.outDir, finalPath).split(path.sep).join("/");
             const day = path.basename(path.dirname(finalPath));

@@ -21,6 +21,8 @@ interface LiveSession {
   mode: LiveRecordMode;
   recorder: LiveRecorder | null;
   motion: MotionDetector | null;
+  cameraId: number;
+  videoFormat: "hevc" | "h264";
 }
 
 let session: LiveSession | null = null;
@@ -72,7 +74,7 @@ async function applySessionPreference(current: LiveSession, settings: ReturnType
     return;
   }
   if (!current.recorder) {
-    current.recorder = new LiveRecorder(current.outDir, settings.mode);
+    current.recorder = new LiveRecorder(current.outDir, settings.mode, current.videoFormat, current.cameraId);
   } else {
     current.recorder.setMode(settings.mode);
   }
@@ -284,7 +286,7 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
     recorder.confirmHuman(result.score);
     const outDir = active.outDir || activeSession.outDir;
     if (!outDir) return;
-    const saved = saveHumanShot(outDir, jpeg, result.score, new Date(), recorder.humanGroup());
+    const saved = saveHumanShot(outDir, jpeg, result.score, new Date(), recorder.humanGroup(), active.config.deviceId);
     if (saved?.group) recorder.setHumanGroup(saved.group);
   });
 }
@@ -416,10 +418,13 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
   const controller = new AbortController();
   const settings = readLiveSettings();
   const codec: RtspCodec | "hevc" = config.protocol === "rtsp" ? await probeRtsp(rtspUrl(config)) : "hevc";
+  const videoFormat = codec === "h264" ? "h264" : "hevc";
   const activeSession: LiveSession = {
     outDir: outDir || "",
     mode: settings.mode,
-    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode, codec === "h264" ? "h264" : "hevc") : null,
+    cameraId: config.deviceId,
+    videoFormat,
+    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode, videoFormat, config.deviceId) : null,
     motion: settings.mode === "motion"
       ? new MotionDetector(settings.motionSensitivity, settings.motionMinPercent)
       : null,
