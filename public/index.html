@@ -152,10 +152,8 @@
       padding: 6px;
       background: #000;
     }
+    .cam-grid.count-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
     .cam-grid.count-2 { grid-template-columns: 1fr 1fr; }
-    .cam-grid.count-3, .cam-grid.count-4 { grid-template-columns: 1fr 1fr; }
-    .cam-grid.count-4 { grid-template-rows: 1fr 1fr; }
-    .cam-grid.count-3 .cam-cell:last-child { grid-column: 1 / -1; }
     .cam-cell {
       position: relative;
       min-width: 0;
@@ -185,7 +183,7 @@
     @media (max-width: 700px) {
       .cam-grid:not(.count-4) { grid-template-columns: 1fr !important; }
       .cam-grid:not(.count-4) .cam-cell { grid-column: auto !important; }
-      .cam-grid.count-4 {
+      .cam-grid.layout-grid.count-4 {
         grid-template-columns: 1fr 1fr !important;
         grid-template-rows: 1fr 1fr;
       }
@@ -391,14 +389,17 @@
       font-size: 12px;
       font-weight: 700;
     }
-    .split.layout-grid.count-2 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
+    .split.layout-grid.count-2, .cam-grid.layout-grid.count-2 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr); }
     .split.layout-grid.count-3,
-    .split.layout-grid.count-4 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .split.layout-grid.count-4,
+    .cam-grid.layout-grid.count-3,
+    .cam-grid.layout-grid.count-4 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
     .split.layout-grid.count-3 .pane:nth-child(3) { grid-column: 1 / -1; width: min(52%, 720px); justify-self: center; }
-    .split.layout-vertical { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+    .split.layout-vertical, .cam-grid.layout-vertical { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
     .split.layout-horizontal { grid-template-rows: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-    .split.layout-focus { grid-template-columns: minmax(0, 1fr) minmax(108px, 24%); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
-    .split.layout-pair { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    .cam-grid.layout-horizontal { grid-template-columns: none; grid-template-rows: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+    .split.layout-focus, .cam-grid.layout-focus { grid-template-columns: minmax(0, 1fr) minmax(108px, 24%); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+    .split.layout-pair, .cam-grid.layout-pair { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr); }
     @media (max-width: 799px) {
       .lens { flex-direction: row; }
       .lens-row { padding: 2px; grid-auto-columns: minmax(0, 1fr); }
@@ -411,12 +412,12 @@
         font-size: 12px;
         font-weight: 650;
       }
-      .split { padding: 8px 8px 60px; }
+      .split, .cam-grid { padding: 8px 8px 60px; }
     }
     @media (min-width: 800px) {
       .lens { flex-direction: row; }
       .lens-row { flex: 1; }
-      .split { padding: 12px 12px 84px; }
+      .split, .cam-grid { padding: 12px 12px 84px; }
     }
     @media (max-width: 700px) {
       .split.layout-grid,
@@ -424,8 +425,8 @@
       .split.layout-grid.count-3,
       .split.layout-grid.count-4 { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(auto-fit, minmax(0, 1fr)); }
       .split.layout-grid.count-3 .pane:nth-child(3) { grid-column: auto; width: 100%; }
-      .split.layout-focus { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr); }
-      .split.layout-pair { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+      .split.layout-focus, .cam-grid.layout-focus { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr); }
+      .split.layout-pair, .cam-grid.layout-pair { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(3, minmax(0, 1fr)); }
     }
     .page { padding: 4px 16px 32px; display: flex; flex-direction: column; gap: 12px; }
     .card {
@@ -1354,7 +1355,14 @@
           grid.append(cell);
         }
         stage.append(grid);
+        const lens = el("div", "lens");
+        lens.id = "lens";
+        stage.append(lens);
         main.append(stage);
+        const primary = primaryCamera();
+        lensCount = primary ? cameraBandCount(primary) : 1;
+        paintLens(lens, lensCount);
+        placeGrid();
         paintCameraPick();
         if (state.cameras.length) startStatusPoll();
         return;
@@ -1404,6 +1412,10 @@
         }
       }
       return feeds;
+    }
+
+    function primaryCamera() {
+      return state.cameras[0] || null;
     }
 
     function cameraOptionLabel(item) {
@@ -1622,7 +1634,8 @@
     }
 
     function canTalk() {
-      return !viewingAll() && camera()?.protocol !== "rtsp";
+      const current = viewingAll() ? primaryCamera() : camera();
+      return Boolean(current && current.protocol !== "rtsp");
     }
 
     function talkButton() {
@@ -1727,6 +1740,26 @@
         panes[2].style.width = "46%";
         panes[2].style.justifySelf = "center";
       }
+    }
+
+    function placeGrid() {
+      const grid = document.querySelector("#cam-grid");
+      if (!grid) return;
+      const cells = [...grid.querySelectorAll(".cam-cell")];
+      const picked = lensPick > 0;
+      for (const cell of cells) {
+        const lens = Number(cell.dataset.lens) || 0;
+        cell.hidden = picked ? lens !== lensPick : false;
+        cell.style.gridColumn = "";
+        cell.style.gridRow = "";
+        cell.style.width = "";
+        cell.style.justifySelf = "";
+        cell.classList.remove("focus");
+      }
+      const visible = cells.filter((cell) => !cell.hidden);
+      const count = Math.min(Math.max(visible.length, 1), 4);
+      grid.className = "cam-grid layout-" + (picked ? "grid" : liveLayout) + " count-" + count;
+      if (!picked) placePanes(grid);
     }
 
     function paintSplit() {
@@ -1844,7 +1877,7 @@
       ctx?.close().catch(() => undefined);
     }
 
-    function stopLive() {
+    function stopLive(keepChoice) {
       stopGrid();
       liveToken += 1;
       liveStop?.abort();
@@ -1857,8 +1890,10 @@
       liveBitmap = null;
       livePending = null;
       liveDecoding = false;
-      lensCount = 1;
-      lensPick = 0;
+      if (!keepChoice) {
+        lensCount = 1;
+        lensPick = 0;
+      }
     }
 
     function markTalk(on) {
@@ -2261,8 +2296,11 @@
         return;
       }
       if (viewingAll()) {
-        stopLive();
+        stopLive(true);
         startGrid();
+        if (canTalk()) void playLiveAudio(liveToken);
+        placeGrid();
+        paintLens(document.querySelector("#lens"), lensCount);
         startStatusPoll();
         return;
       }
@@ -4003,7 +4041,8 @@
         lensPick = 0;
         try { sessionStorage.setItem("v380-layout", name); } catch { /* keep the choice for this visit */ }
         paintLens();
-        paintSplit();
+        if (viewingAll()) placeGrid();
+        else paintSplit();
         scheduleLive();
         if (state.overlay?.type === "clip") {
           paintClipChrome();
@@ -4025,7 +4064,8 @@
       if (action === "lens") {
         lensPick = Number(target.dataset.lens) || 0;
         paintLens();
-        paintSplit();
+        if (viewingAll()) placeGrid();
+        else paintSplit();
         scheduleLive();
         if (state.overlay?.type === "clip") {
           paintClipChrome();
@@ -4129,6 +4169,7 @@
     window.addEventListener("resize", () => {
       const split = document.querySelector("#split");
       if (split && !split.hidden) placePanes(split);
+      if (document.querySelector("#cam-grid")) placeGrid();
       const clipSplit = document.querySelector("#clip-split");
       if (clipSplit && !clipSplit.hidden) placePanes(clipSplit);
       scheduleLive();
