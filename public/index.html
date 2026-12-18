@@ -1340,12 +1340,13 @@
         const feeds = gridFeeds();
         const grid = el("div", "cam-grid count-" + Math.min(feeds.length, 4));
         grid.id = "cam-grid";
-        for (const feed of feeds) {
+        feeds.forEach((feed, part) => {
           const cell = el("button", "cam-cell");
           cell.type = "button";
           cell.dataset.action = "select-camera";
           cell.dataset.id = String(feed.id);
           cell.dataset.lens = String(feed.count > 1 ? feed.index + 1 : 0);
+          cell.dataset.part = String(part + 1);
           cell.setAttribute("aria-label", "Show " + feed.label);
           const canvas = el("canvas");
           canvas.dataset.camera = String(feed.id);
@@ -1353,7 +1354,7 @@
           canvas.dataset.count = String(feed.count);
           cell.append(canvas, el("span", "cam-label", feed.label));
           grid.append(cell);
-        }
+        });
         stage.append(grid);
         const lens = el("div", "lens");
         lens.id = "lens";
@@ -1361,7 +1362,7 @@
         main.append(stage);
         const primary = primaryCamera();
         lensCount = primary ? cameraBandCount(primary) : 1;
-        paintLens(lens, lensCount);
+        paintLens(lens, feeds.length);
         placeGrid();
         paintCameraPick();
         if (state.cameras.length) startStatusPoll();
@@ -1701,7 +1702,7 @@
         button.dataset.action = "lens";
         button.dataset.lens = String(i);
         button.setAttribute("aria-pressed", lensPick === i ? "true" : "false");
-        button.setAttribute("aria-label", "Show lens " + i);
+        button.setAttribute("aria-label", (viewingAll() ? "Show camera " : "Show lens ") + i);
         picks.append(button);
       }
       if (liveBar && canTalk()) picks.append(talkButton());
@@ -1755,8 +1756,8 @@
       const cells = [...grid.querySelectorAll(".cam-cell")];
       const picked = lensPick > 0;
       for (const cell of cells) {
-        const lens = Number(cell.dataset.lens) || 0;
-        cell.hidden = picked ? lens !== lensPick : false;
+        const part = Number(cell.dataset.part) || 0;
+        cell.hidden = picked ? part !== lensPick : false;
         cell.style.gridColumn = "";
         cell.style.gridRow = "";
         cell.style.width = "";
@@ -2307,7 +2308,7 @@
         startGrid();
         if (canTalk()) void playLiveAudio(liveToken);
         placeGrid();
-        paintLens(document.querySelector("#lens"), lensCount);
+        paintLens(document.querySelector("#lens"), gridFeeds().length);
         startStatusPoll();
         return;
       }
