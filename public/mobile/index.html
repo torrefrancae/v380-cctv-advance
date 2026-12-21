@@ -164,6 +164,19 @@
       overflow: hidden;
     }
     .cam-cell canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .cam-motion, .pane-motion {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 1;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(160, 28, 28, 0.92);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .cam-motion[hidden], .pane-motion[hidden] { display: none !important; }
     .cam-label {
       position: absolute;
       left: 10px;
@@ -558,6 +571,18 @@
       line-height: 1.6;
     }
     .tile .marks .stream, .tile .marks .person { background: rgba(32, 110, 150, 0.92); }
+    .tile .marks .live, .clip-stage .live { background: rgba(196, 42, 42, 0.95); }
+    .clip-stage .live {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 2;
+      padding: 2px 8px;
+      border-radius: 4px;
+      color: #fff;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+    }
     .spark { width: 100%; height: 36px; display: block; }
     .tile .count {
       position: absolute;
@@ -1053,6 +1078,8 @@
     let clipScrub = false;
     let clipStart = 0;
     let clipScrubAt = -1;
+    let liveClipTimer = 0;
+    let liveLibraryTimer = 0;
     let lensCount = 1;
     const gridBands = {};
     let lensPick = 0;
@@ -1275,6 +1302,8 @@
       clipScrub = false;
       clipStart = 0;
       clipScrubAt = -1;
+      if (liveClipTimer) clearInterval(liveClipTimer);
+      liveClipTimer = 0;
       const player = document.querySelector("#player");
       if (player) {
         player.pause();
@@ -1354,7 +1383,9 @@
           canvas.dataset.camera = String(feed.id);
           canvas.dataset.index = String(feed.index);
           canvas.dataset.count = String(feed.count);
-          cell.append(canvas, el("span", "cam-label", feed.label));
+          const motion = el("span", "cam-motion", "Motion");
+          motion.hidden = true;
+          cell.append(canvas, el("span", "cam-label", feed.label), motion);
           grid.append(cell);
         });
         stage.append(grid);
@@ -1502,6 +1533,26 @@
         return;
       }
       note.hidden = true;
+    }
+
+    function lensMoving(cameraId, lens) {
+      const rows = state.status?.liveLenses || [];
+      const want = lens > 0 ? lens : 1;
+      return rows.some((row) => Number(row.cameraId) === Number(cameraId) && Number(row.lens) === want && row.motion);
+    }
+
+    function paintCellMotion() {
+      document.querySelectorAll("#cam-grid .cam-cell").forEach((cell) => {
+        const badge = cell.querySelector(".cam-motion");
+        if (!badge) return;
+        badge.hidden = !lensMoving(cell.dataset.id, Number(cell.dataset.lens) || 0);
+      });
+      const current = camera();
+      document.querySelectorAll("#split .pane").forEach((pane) => {
+        const badge = pane.querySelector(".pane-motion");
+        if (!badge || !current) return;
+        badge.hidden = !lensMoving(current.id, Number(pane.dataset.index) + 1);
+      });
     }
 
     function paintBadges() {
@@ -1814,6 +1865,9 @@
           pane.setAttribute("aria-label", "Lens " + (i + 1));
           pane.append(el("canvas"));
           pane.append(el("span", "pane-num", String(i + 1)));
+          const motion = el("span", "pane-motion", "Motion");
+          motion.hidden = true;
+          pane.append(motion);
           split.append(pane);
         }
       }
@@ -2468,6 +2522,7 @@
         try {
           state.status = await json("/api/status");
           paintBadges();
+          paintCellMotion();
           if (!soundPost.live && typeof state.status.liveVolume === "number") applyLiveVolume(state.status.liveVolume);
           if (!soundPost.clip && typeof state.status.clipVolume === "number") applyClipVolume(state.status.clipVolume);
           const human = Boolean(state.status.liveHumanDetected);
@@ -2479,6 +2534,7 @@
       };
       void tick();
       statusTimer = setInterval(tick, 800);
+      if (!liveLibraryTimer) liveLibraryTimer = setInterval(() => { void refreshLiveLibrary(); }, 5000);
     }
 
     function stopStatusPoll() {
@@ -2814,6 +2870,7 @@
       img.src = "/api/thumb?" + new URLSearchParams({ file: clip.file, outDir: state.outDir });
       button.append(img);
       const marks = el("span", "marks");
+      if (clip.live) marks.append(el("span", "live", "LIVE"));
       if (clip.origin === "live" && clip.trigger !== "motion") marks.append(el("span", "stream", "Streamed"));
       if (clip.trigger === "motion") marks.append(el("span", "motion", "Motion"));
       if (clip.humanDetected) marks.append(el("span", "person", "Person"));
@@ -3219,6 +3276,11 @@
       video.setAttribute("autoplay", "");
       const note = el("p", "stage-note", "Starting playback.");
       note.id = "play-note";
+      if ((state.clips || []).some((clip) => clip.file === file && clip.live)) {
+        const live = el("span", "live", "LIVE");
+        live.id = "clip-live";
+        stage.append(live);
+      }
       stage.append(canvas, split, lenses, video, note);
       body.append(stage);
       const foot = el("div", "clip-foot");
@@ -3314,6 +3376,7 @@
       video.addEventListener("timeupdate", syncClipClock);
       video.addEventListener("seeked", scheduleClip);
       startClip(file);
+      watchLiveClip(file);
       void showMotion(file);
     }
 
@@ -3547,11 +3610,61 @@
       }
     }
 
-    function startClip(file) {
+    function clipIsLive(file) {
+      return Boolean((state.clips || []).some((clip) => clip.file === file && clip.live));
+    }
+
+    function watchLiveClip(file) {
+      if (liveClipTimer) clearInterval(liveClipTimer);
+      liveClipTimer = 0;
+      if (!clipIsLive(file)) return;
+      liveClipTimer = setInterval(() => { void refreshLiveClip(file); }, 5000);
+    }
+
+    async function refreshLiveLibrary() {
+      if (state.tab !== "videos") return;
+      const day = todayStamp();
+      try {
+        const body = await json("/api/clips?" + libraryParams(day));
+        const incoming = (body.clips || []).filter((clip) => !clip.removed);
+        const rest = (state.clips || []).filter((clip) => String(clip.file).slice(0, 10) !== day);
+        state.clips = rest.concat(incoming);
+        if (!(state.videoDays || []).includes(day) && incoming.length) {
+          state.videoDays = [day].concat(state.videoDays || []);
+        }
+        if (state.tab === "videos" && !state.overlay && state.videoDay === day) paintLibrary("videos");
+      } catch {
+        /* The next refresh retries. */
+      }
+    }
+
+    async function refreshLiveClip(file) {
+      if (state.overlay?.type !== "clip" || state.overlay.file !== file) return;
+      const video = document.querySelector("#player");
+      const wasLive = clipIsLive(file);
+      await refreshLiveLibrary();
+      if (state.overlay?.type !== "clip" || state.overlay.file !== file) return;
+      const stillLive = clipIsLive(file);
+      const badge = document.querySelector("#clip-live");
+      if (badge) badge.hidden = !stillLive;
+      if (!stillLive) {
+        if (liveClipTimer) clearInterval(liveClipTimer);
+        liveClipTimer = 0;
+        if (wasLive) startClip(file, 0);
+        return;
+      }
+      if (!video || video.paused || clipScrub) return;
+      const length = clipLength(video);
+      const follow = !length || video.currentTime >= length - 3;
+      const start = follow ? Math.max(0, length - 2) : video.currentTime;
+      startClip(file, start);
+    }
+
+    function startClip(file, start) {
       const video = document.querySelector("#player");
       const note = document.querySelector("#play-note");
       if (!video) return;
-      clipStart = 0;
+      clipStart = Number(start) > 0.2 ? Number(start) : 0;
       clipScrubAt = -1;
       const hide = () => {
         if (state.overlay?.file !== file || !note) return;
@@ -3579,7 +3692,9 @@
           note.textContent = "Tap Play to start.";
         });
       };
-      video.src = "/api/play?" + new URLSearchParams({ file, outDir: state.outDir });
+      const playQuery = { file, outDir: state.outDir, t: String(Date.now()) };
+      if (clipStart > 0.2) playQuery.start = clipStart.toFixed(3);
+      video.src = "/api/play?" + new URLSearchParams(playQuery);
       kick();
       video.addEventListener("loadeddata", kick, { once: true });
     }

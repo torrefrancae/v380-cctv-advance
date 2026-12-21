@@ -81,6 +81,8 @@ export function readOriginMeta(clip: string): {
   humanDetected: boolean;
   humanScore: number;
   cameraId?: number;
+  live: boolean;
+  lens: number;
 } {
   try {
     const saved = JSON.parse(fs.readFileSync(originFile(clip), "utf8")) as {
@@ -89,11 +91,15 @@ export function readOriginMeta(clip: string): {
       humanDetected?: boolean;
       humanScore?: number;
       cameraId?: number;
+      live?: boolean;
+      lens?: number;
     };
     const cameraId = Number(saved.cameraId);
     const tagged = Number.isInteger(cameraId) && cameraId > 0 ? cameraId : undefined;
+    const lens = Number(saved.lens);
+    const keptLens = Number.isInteger(lens) && lens > 0 ? lens : 0;
     if (saved.origin !== "live") {
-      return { origin: "download", trigger: null, humanDetected: false, humanScore: 0, cameraId: tagged };
+      return { origin: "download", trigger: null, humanDetected: false, humanScore: 0, cameraId: tagged, live: false, lens: keptLens };
     }
     const trigger = saved.trigger === "motion" ? "motion" : "always";
     const humanScore = Math.max(0, Math.min(1, Number(saved.humanScore) || 0));
@@ -103,9 +109,11 @@ export function readOriginMeta(clip: string): {
       humanDetected: Boolean(saved.humanDetected),
       humanScore,
       cameraId: tagged,
+      live: Boolean(saved.live),
+      lens: keptLens,
     };
   } catch {
-    return { origin: "download", trigger: null, humanDetected: false, humanScore: 0 };
+    return { origin: "download", trigger: null, humanDetected: false, humanScore: 0, live: false, lens: 0 };
   }
 }
 
@@ -167,12 +175,18 @@ export class LiveRecorder {
   /** Relative group folder for stills in this burst, e.g. 2026-12-04/humans/002200 */
   private humanGroupRel: string | null = null;
   private lastHumanScanAt = 0;
+  private hotLens = 1;
+  private clipLens = 1;
+  private liveTimer: ReturnType<typeof setInterval> | null = null;
+  private publishing: Promise<void> = Promise.resolve();
+  private publishBusy = false;
 
   constructor(
     private readonly outDir: string,
     mode: LiveRecordMode = "always",
     private readonly videoFormat: "hevc" | "h264" = "hevc",
     private readonly cameraId = 0,
+    private readonly lensCount = 1,
   ) {
     this.applyMotionRules();
     this.setMode(mode);
@@ -267,7 +281,15 @@ export class LiveRecorder {
     }
   }
 
-  sampleMotion(percent = 0) {
+  /** Which stacked lens moved. Recording keeps that lens only. */
+  noteLens(lens: number, percent = 0) {
+    const next = Math.round(Number(lens) || 0);
+    if (next < 1 || next > this.lensCount) return;
+    if (percent > 0 || this.hotLens < 1) this.hotLens = next;
+  }
+
+  sampleMotion(percent = 0, lens = 0) {
+    if (lens > 0) this.noteLens(lens, percent);
     if (this.closed || this.mode !== "motion") return;
     const amount = Math.max(0, Math.min(100, Number(percent) || 0));
     this.motionPercent = amount;
@@ -407,6 +429,7 @@ export class LiveRecorder {
 
   async stop() {
     this.closed = true;
+    this.stopLivePublish();
     if (this.quietTimer) clearInterval(this.quietTimer);
     this.quietTimer = null;
     this.armedUntil = 0;
@@ -490,17 +513,26 @@ export class LiveRecorder {
     this.graph = [];
     this.lastGraphAt = 0;
     /* Microphone is 8 kHz PCM on a second pipe so the saved clip keeps the picture and the sound. */
+    this.clipLens = this.hotLens >= 1 && this.hotLens <= this.lensCount ? this.hotLens : 1;
+    const crop = this.lensCount > 1
+      ? `crop=iw:trunc(ih/${this.lensCount}/2)*2:0:${this.clipLens - 1}*trunc(ih/${this.lensCount}/2)*2`
+      : "";
+    const videoOut = crop
+      ? ["-vf", crop, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-g", "15"]
+      : ["-c:v", "copy"];
     this.child = spawn(ffmpegBin(), [
       "-hide_banner", "-loglevel", "error",
       "-fflags", "+genpts",
       "-f", this.videoFormat, "-i", "pipe:0",
       "-f", "s16le", "-ar", String(AUDIO_RATE), "-ac", "1", "-i", "pipe:3",
       "-map", "0:v:0", "-map", "1:a:0",
-      "-c:v", "copy",
+      ...videoOut,
       "-c:a", "aac", "-b:a", "64k",
       "-metadata", `comment=${COMMENT}`,
       "-metadata", `description=${COMMENT}`,
       "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
+      "-flush_packets", "1",
+      "-frag_duration", "1000000",
       "-f", "mp4",
       this.partial,
     ], { stdio: ["pipe", "ignore", "pipe", "pipe"], windowsHide: true });
@@ -516,6 +548,66 @@ export class LiveRecorder {
     });
     if (flushPreroll) this.flushPreroll();
     else this.audioInput()?.write(Buffer.alloc(AUDIO_RATE / 5));
+    this.startLivePublish();
+  }
+
+  private startLivePublish() {
+    this.stopLivePublish();
+    this.liveTimer = setInterval(() => this.queueLivePublish(), 5000);
+    this.liveTimer.unref();
+  }
+
+  private stopLivePublish() {
+    if (this.liveTimer) clearInterval(this.liveTimer);
+    this.liveTimer = null;
+  }
+
+  private queueLivePublish() {
+    if (this.publishBusy || this.closed || !this.child || !this.partial || !this.finalPath) return;
+    this.publishBusy = true;
+    this.publishing = this.publishing.then(() => this.publishLive()).finally(() => {
+      this.publishBusy = false;
+    });
+  }
+
+  private publishLive(): Promise<void> {
+    const partial = this.partial;
+    const finalPath = this.finalPath;
+    const trigger = this.trigger;
+    const lens = this.clipLens;
+    if (!partial || !finalPath || !fs.existsSync(partial) || fs.statSync(partial).size <= 4096) return Promise.resolve();
+    const snap = finalPath.replace(/\.mp4$/i, ".live.mp4");
+    return new Promise((resolve) => {
+      const child = spawn(ffmpegBin(), [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-i", partial,
+        "-c", "copy",
+        "-movflags", "+faststart",
+        snap,
+      ], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      child.on("error", () => {
+        fs.rmSync(snap, { force: true });
+        resolve();
+      });
+      child.on("close", (code) => {
+        try {
+          if (code === 0 && this.partial === partial && fs.existsSync(snap) && fs.statSync(snap).size > 4096) {
+            fs.renameSync(snap, finalPath);
+            writeOrigin(finalPath, "live", {
+              trigger,
+              live: true,
+              lens,
+              ...(this.cameraId > 0 ? { cameraId: this.cameraId } : {}),
+            });
+          } else {
+            fs.rmSync(snap, { force: true });
+          }
+        } catch {
+          fs.rmSync(snap, { force: true });
+        }
+        resolve();
+      });
+    });
   }
 
   private closeSegment(): Promise<void> {
@@ -532,7 +624,9 @@ export class LiveRecorder {
     const minSeconds = this.minSeconds;
     const humanKeep = this.humanKeep;
     const humanScore = this.humanScore;
+    const lens = this.clipLens;
     const audio = this.audioInput();
+    this.stopLivePublish();
     this.child = null;
     this.partial = "";
     this.qualifiedMs = 0;
@@ -550,13 +644,16 @@ export class LiveRecorder {
       this.finalPath = "";
       return Promise.resolve();
     }
+    const published = this.publishing;
     return new Promise<void>((resolve) => {
       let done = false;
       const finish = () => {
         if (done) return;
         done = true;
+        void published.then(() => {
         try {
           const keep = trigger !== "motion" || humanKeep || qualifiedMs >= minMs;
+          fs.rmSync(finalPath.replace(/\.mp4$/i, ".live.mp4"), { force: true });
           if (keep && fs.existsSync(partial) && fs.statSync(partial).size > 4096) {
             fs.renameSync(partial, finalPath);
             const qualifiedSeconds = Math.round(qualifiedMs / 100) / 10;
@@ -568,6 +665,8 @@ export class LiveRecorder {
               motionMinPercent: minPercent,
               humanDetected: humanKeep,
               humanScore: humanKeep ? humanScore : 0,
+              live: false,
+              lens,
               ...(this.cameraId > 0 ? { cameraId: this.cameraId } : {}),
             });
             const rel = path.relative(this.outDir, finalPath).split(path.sep).join("/");
@@ -596,6 +695,7 @@ export class LiveRecorder {
         }
         this.finalPath = "";
         resolve();
+        });
       };
       child.once("close", finish);
       try {

@@ -25,7 +25,7 @@ import { listFaceCollections, pipeFaceShot, removeFaceShot, resolveFaceShot } fr
 import { faceScanStatus, refreshFaceScanScheduler, runFaceScan, startFaceScanScheduler } from "./face-scan.js";
 import { warmFaceDetect } from "./face-detect.js";
 import { streamLiveAudio } from "./live-audio.js";
-import { applyLiveRecordPreference, liveHumanDetect, liveMotionPercent, liveTalkAuth, stopLive, streamLive } from "./live.js";
+import { applyLiveRecordPreference, liveHumanDetect, liveLensMotion, liveMotionPercent, liveTalkAuth, stopLive, streamLive } from "./live.js";
 import { pushTalkPcm, stopTalk } from "./talk.js";
 import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
@@ -563,6 +563,7 @@ const handleRequest: http.RequestListener = async (req, res) => {
         liveRecordEnabled: isLiveRecordEnabled(),
         liveRecordMode: readLiveSettings().mode,
         liveMotion: live.motion,
+        liveLenses: liveLensMotion(),
         liveMotionPercent: Math.max(live.motionPercent || 0, liveMotionPercent()),
         liveMotionQualified: live.motionQualified,
         liveMotionQualifiedSeconds: live.motionQualifiedSeconds,

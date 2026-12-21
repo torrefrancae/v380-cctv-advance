@@ -21,8 +21,24 @@ interface LiveSession {
   mode: LiveRecordMode;
   recorder: LiveRecorder | null;
   motion: MotionDetector | null;
+  bands: MotionDetector[];
+  lensCount: number;
   cameraId: number;
   videoFormat: "hevc" | "h264";
+}
+
+function stackedLenses(config: CameraConfig): number {
+  if (config.protocol === "rtsp" || config.lenses === 1) return 1;
+  const saved = Number(config.lenses);
+  return saved >= 2 && saved <= 4 ? saved : 3;
+}
+
+function bandDetectors(count: number, settings: ReturnType<typeof readLiveSettings>): MotionDetector[] {
+  return Array.from({ length: count }, () => {
+    const detector = new MotionDetector(settings.motionSensitivity, settings.motionMinPercent);
+    detector.resize(MOTION_WIDTH, MOTION_HEIGHT);
+    return detector;
+  });
 }
 
 let session: LiveSession | null = null;
@@ -37,12 +53,31 @@ export function stopLive(deviceId?: number) {
 }
 
 export function liveMotionPercent(): number {
-  if (!session?.motion || session.mode !== "motion") return 0;
-  return session.motion.lastSample().percent;
+  if (!session || session.mode !== "motion") return 0;
+  const samples = (session.bands.length ? session.bands : session.motion ? [session.motion] : []).map((item) => item.lastSample().percent);
+  return samples.length ? Math.max(...samples) : 0;
 }
 
 export function liveHumanDetect() {
   return lastHumanDetect();
+}
+
+export function liveLensMotion(): Array<{ cameraId: number; lens: number; percent: number; motion: boolean }> {
+  const rows: Array<{ cameraId: number; lens: number; percent: number; motion: boolean }> = [];
+  for (const hub of hubs.values()) {
+    const current = hub.activeSession;
+    const floor = readLiveSettings().motionMinPercent;
+    current.bands.forEach((detector, index) => {
+      const percent = detector.lastSample().percent;
+      rows.push({
+        cameraId: hub.deviceId,
+        lens: index + 1,
+        percent,
+        motion: percent > floor,
+      });
+    });
+  }
+  return rows;
 }
 
 export function liveTalkAuth(): TalkAuth | null {
@@ -71,24 +106,25 @@ async function applySessionPreference(current: LiveSession, settings: ReturnType
       await saving.stop();
     }
     current.motion = null;
+    current.bands = [];
     return;
   }
   if (!current.recorder) {
-    current.recorder = new LiveRecorder(current.outDir, settings.mode, current.videoFormat, current.cameraId);
+    current.recorder = new LiveRecorder(current.outDir, settings.mode, current.videoFormat, current.cameraId, current.lensCount);
   } else {
     current.recorder.setMode(settings.mode);
   }
-  if (settings.mode === "motion") {
-    if (!current.motion) {
-      current.motion = new MotionDetector(settings.motionSensitivity, settings.motionMinPercent);
-    } else {
-      current.motion.setSensitivity(settings.motionSensitivity);
-      current.motion.setMinPercent(settings.motionMinPercent);
+  if (settings.mode === "motion" || current.lensCount > 1) {
+    if (current.bands.length !== current.lensCount) current.bands = bandDetectors(current.lensCount, settings);
+    for (const detector of current.bands) {
+      detector.setSensitivity(settings.motionSensitivity);
+      detector.setMinPercent(settings.motionMinPercent);
     }
-    current.motion.resize(MOTION_WIDTH, MOTION_HEIGHT);
+    current.motion = current.bands[0] || null;
     current.recorder?.applyMotionRules();
   } else {
     current.motion = null;
+    current.bands = [];
   }
 }
 
@@ -293,10 +329,12 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
 
 function attachMotionReader(stream: Readable | null, active: LiveHub, activeSession: LiveSession) {
   if (!stream) return;
-  const need = MOTION_WIDTH * MOTION_HEIGHT;
+  const bands = Math.max(1, activeSession.lensCount);
+  const bandBytes = MOTION_WIDTH * MOTION_HEIGHT;
+  const need = bandBytes * bands;
   let pending = Buffer.alloc(0);
   stream.on("data", (chunk: Buffer) => {
-    if (!activeSession.motion || activeSession.mode !== "motion") {
+    if (!activeSession.bands.length) {
       pending = Buffer.alloc(0);
       return;
     }
@@ -304,9 +342,22 @@ function attachMotionReader(stream: Readable | null, active: LiveHub, activeSess
     while (pending.length >= need) {
       const frame = pending.subarray(0, need);
       pending = pending.subarray(need);
-      const sample = activeSession.motion.ingest(frame);
-      activeSession.recorder?.sampleMotion(sample.percent);
-      maybeRunHumanDetect(active, activeSession, sample.percent);
+      let bestLens = 1;
+      let bestPercent = 0;
+      for (let index = 0; index < bands; index += 1) {
+        const detector = activeSession.bands[index];
+        if (!detector) continue;
+        const sample = detector.ingest(frame.subarray(index * bandBytes, (index + 1) * bandBytes));
+        if (sample.percent > bestPercent) {
+          bestPercent = sample.percent;
+          bestLens = index + 1;
+        }
+      }
+      activeSession.recorder?.noteLens(bestLens, bestPercent);
+      if (activeSession.mode === "motion") {
+        activeSession.recorder?.sampleMotion(bestPercent, bestLens);
+        maybeRunHumanDetect(active, activeSession, bestPercent);
+      }
     }
     if (pending.length > need * 8) pending = pending.subarray(pending.length - need);
   });
@@ -328,14 +379,15 @@ function spawnViewFfmpeg(): ChildProcess {
   ], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 }
 
-function spawnMotionFfmpeg(): ChildProcess {
+function spawnMotionFfmpeg(bands = 1): ChildProcess {
+  const height = MOTION_HEIGHT * Math.max(1, bands);
   return spawn(ffmpegBin(), [
     "-hide_banner", "-loglevel", "error",
     "-fflags", "nobuffer", "-flags", "low_delay",
     "-probesize", "32", "-analyzeduration", "0",
     "-f", "hevc", "-i", "pipe:0",
     "-an",
-    "-vf", `fps=4,scale=${MOTION_WIDTH}:${MOTION_HEIGHT},format=gray`,
+    "-vf", `fps=4,scale=${MOTION_WIDTH}:${height},format=gray`,
     "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1",
   ], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 }
@@ -422,17 +474,19 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
   const settings = readLiveSettings();
   const codec: RtspCodec | "hevc" = config.protocol === "rtsp" ? await probeRtsp(rtspUrl(config)) : "hevc";
   const videoFormat = codec === "h264" ? "h264" : "hevc";
+  const lensCount = stackedLenses(config);
+  const watchMotion = Boolean(outDir) && (settings.mode === "motion" || lensCount > 1);
+  const bands = watchMotion ? bandDetectors(lensCount, settings) : [];
   const activeSession: LiveSession = {
     outDir: outDir || "",
     mode: settings.mode,
     cameraId: config.deviceId,
     videoFormat,
-    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode, videoFormat, config.deviceId) : null,
-    motion: settings.mode === "motion"
-      ? new MotionDetector(settings.motionSensitivity, settings.motionMinPercent)
-      : null,
+    lensCount,
+    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode, videoFormat, config.deviceId, lensCount) : null,
+    bands,
+    motion: bands[0] || null,
   };
-  activeSession.motion?.resize(MOTION_WIDTH, MOTION_HEIGHT);
   session = activeSession;
   const active: LiveHub = {
     deviceId: config.deviceId,
@@ -497,7 +551,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
         if (currentHub(active)) stopLive(active.deviceId);
       });
       if (outDir) {
-        active.motionChild = spawnMotionFfmpeg();
+        active.motionChild = spawnMotionFfmpeg(activeSession.lensCount);
         active.motionChild.stderr?.on("data", () => undefined);
         active.motionChild.on("error", () => undefined);
         attachMotionReader(active.motionChild.stdout, active, activeSession);

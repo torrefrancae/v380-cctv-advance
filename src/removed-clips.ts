@@ -96,6 +96,8 @@ export function listedClips(outDir: string | undefined, now = new Date(), day?: 
       humanDetected: false,
       humanScore: 0,
       audio: false,
+      live: false,
+      lens: 0,
       removed: true,
     });
   }

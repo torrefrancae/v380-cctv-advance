@@ -32,6 +32,8 @@ export interface SavedClip {
   humanDetected: boolean;
   humanScore: number;
   audio: boolean;
+  live: boolean;
+  lens: number;
 }
 
 export function screenViews(_clip: string): number {
@@ -135,6 +137,8 @@ export function listClips(outDir: string | undefined, day?: string, camera?: Lib
         humanDetected: meta.humanDetected,
         humanScore: meta.humanScore,
         audio: facts.audio,
+        live: meta.live,
+        lens: meta.lens,
       });
     }
   }
