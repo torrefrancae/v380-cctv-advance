@@ -19,7 +19,7 @@ const MOTION_HEIGHT = 90;
 interface LiveSession {
   outDir: string;
   mode: LiveRecordMode;
-  recorder: LiveRecorder | null;
+  recorders: LiveRecorder[];
   motion: MotionDetector | null;
   bands: MotionDetector[];
   lensCount: number;
@@ -31,6 +31,19 @@ function stackedLenses(config: CameraConfig): number {
   if (config.protocol === "rtsp" || config.lenses === 1) return 1;
   const saved = Number(config.lenses);
   return saved >= 2 && saved <= 4 ? saved : 3;
+}
+
+function lensRecorders(outDir: string, mode: LiveRecordMode, videoFormat: "hevc" | "h264", cameraId: number, lensCount: number): LiveRecorder[] {
+  if (!outDir || mode === "off") return [];
+  return Array.from({ length: Math.max(1, lensCount) }, (_, index) => (
+    new LiveRecorder(outDir, mode, videoFormat, cameraId, lensCount, lensCount > 1 ? index + 1 : 0)
+  ));
+}
+
+async function stopRecorders(current: LiveSession) {
+  const saving = current.recorders;
+  current.recorders = [];
+  for (const recorder of saving) await recorder.stop();
 }
 
 function bandDetectors(count: number, settings: ReturnType<typeof readLiveSettings>): MotionDetector[] {
@@ -100,19 +113,16 @@ async function applySessionPreference(current: LiveSession, settings: ReturnType
   if (!current.outDir) return;
   current.mode = settings.mode;
   if (settings.mode === "off") {
-    if (current.recorder) {
-      const saving = current.recorder;
-      current.recorder = null;
-      await saving.stop();
-    }
+    await stopRecorders(current);
     current.motion = null;
     current.bands = [];
     return;
   }
-  if (!current.recorder) {
-    current.recorder = new LiveRecorder(current.outDir, settings.mode, current.videoFormat, current.cameraId, current.lensCount);
+  if (current.recorders.length !== current.lensCount) {
+    await stopRecorders(current);
+    current.recorders = lensRecorders(current.outDir, settings.mode, current.videoFormat, current.cameraId, current.lensCount);
   } else {
-    current.recorder.setMode(settings.mode);
+    for (const recorder of current.recorders) recorder.setMode(settings.mode);
   }
   if (settings.mode === "motion" || current.lensCount > 1) {
     if (current.bands.length !== current.lensCount) current.bands = bandDetectors(current.lensCount, settings);
@@ -121,7 +131,7 @@ async function applySessionPreference(current: LiveSession, settings: ReturnType
       detector.setMinPercent(settings.motionMinPercent);
     }
     current.motion = current.bands[0] || null;
-    current.recorder?.applyMotionRules();
+    for (const recorder of current.recorders) recorder.applyMotionRules();
   } else {
     current.motion = null;
     current.bands = [];
@@ -192,7 +202,7 @@ async function writeFrames(
     if (type === 22) {
       if (frame.length > 12) {
         const pcm = livePcm(frame.subarray(12), key, activeSession.cameraId);
-        if (pcm) activeSession.recorder?.writeAudio(pcm);
+        if (pcm) for (const recorder of activeSession.recorders) recorder.writeAudio(pcm);
       }
       continue;
     }
@@ -201,7 +211,7 @@ async function writeFrames(
     const at = startCode(decoded);
     if (at < 0) continue;
     const nal = decoded.subarray(at);
-    activeSession.recorder?.write(nal);
+    for (const recorder of activeSession.recorders) recorder.write(nal);
     if (motionStdin && !motionStdin.destroyed) motionStdin.write(nal);
     if (!viewStdin.write(nal)) await new Promise((resolve) => viewStdin.once("drain", resolve));
   }
@@ -308,22 +318,25 @@ function maybeRunHumanDetect(active: LiveHub, activeSession: LiveSession, motion
   const settings = readLiveSettings();
   if (!settings.humanDetectEnabled || activeSession.mode !== "motion") return;
   if (motionPercent <= settings.motionMinPercent) return;
-  const recorder = activeSession.recorder;
-  if (!recorder) return;
-  if (!recorder.takeHumanScanSlot(settings.humanDetectIntervalSeconds)) return;
+  const recorders = activeSession.recorders;
+  const lead = recorders[0];
+  if (!lead) return;
+  if (!lead.takeHumanScanSlot(settings.humanDetectIntervalSeconds)) return;
   const jpeg = active.lastJpeg;
   if (!jpeg?.length) return;
   void detectHumanInJpeg(jpeg).then((result) => {
     if (!currentHub(active)) return;
     if (!result.found) {
-      recorder.clearHumanVisible();
+      for (const recorder of recorders) recorder.clearHumanVisible();
       return;
     }
-    recorder.confirmHuman(result.score);
+    const moving = recorders.filter((recorder) => recorder.status().motion);
+    const targets = moving.length ? moving : recorders;
+    for (const recorder of targets) recorder.confirmHuman(result.score);
     const outDir = active.outDir || activeSession.outDir;
     if (!outDir) return;
-    const saved = saveHumanShot(outDir, jpeg, result.score, new Date(), recorder.humanGroup(), active.config.deviceId);
-    if (saved?.group) recorder.setHumanGroup(saved.group);
+    const saved = saveHumanShot(outDir, jpeg, result.score, new Date(), lead.humanGroup(), active.config.deviceId);
+    if (saved?.group) for (const recorder of targets) recorder.setHumanGroup(saved.group);
   });
 }
 
@@ -342,22 +355,17 @@ function attachMotionReader(stream: Readable | null, active: LiveHub, activeSess
     while (pending.length >= need) {
       const frame = pending.subarray(0, need);
       pending = pending.subarray(need);
-      let bestLens = 1;
       let bestPercent = 0;
       for (let index = 0; index < bands; index += 1) {
         const detector = activeSession.bands[index];
         if (!detector) continue;
         const sample = detector.ingest(frame.subarray(index * bandBytes, (index + 1) * bandBytes));
-        if (sample.percent > bestPercent) {
-          bestPercent = sample.percent;
-          bestLens = index + 1;
-        }
+        const recorder = activeSession.recorders[index] || activeSession.recorders[0];
+        recorder?.noteLens(index + 1, sample.percent);
+        if (activeSession.mode === "motion") recorder?.sampleMotion(sample.percent, index + 1);
+        if (sample.percent > bestPercent) bestPercent = sample.percent;
       }
-      activeSession.recorder?.noteLens(bestLens, bestPercent);
-      if (activeSession.mode === "motion") {
-        activeSession.recorder?.sampleMotion(bestPercent, bestLens);
-        maybeRunHumanDetect(active, activeSession, bestPercent);
-      }
+      if (activeSession.mode === "motion") maybeRunHumanDetect(active, activeSession, bestPercent);
     }
     if (pending.length > need * 8) pending = pending.subarray(pending.length - need);
   });
@@ -433,12 +441,14 @@ async function runRtsp(
   attachViewPublisher(child, active);
   if (active.outDir) {
     attachMotionReader(pipeAt(child, 3), active, active.activeSession);
-    drain(pipeAt(child, 4), (chunk) => active.activeSession.recorder?.write(chunk));
+    drain(pipeAt(child, 4), (chunk) => {
+      for (const recorder of active.activeSession.recorders) recorder.write(chunk);
+    });
     if (active.activeSession.mode === "motion") warmHumanDetect();
   }
   drain(pipeAt(child, active.outDir ? 5 : 3), (chunk) => {
     publishLivePcm(chunk, active.deviceId);
-    active.activeSession.recorder?.writeAudio(chunk);
+    for (const recorder of active.activeSession.recorders) recorder.writeAudio(chunk);
   });
   if (active.controller.signal.aborted || !currentHub(active)) {
     markFailed(new Error("Live picture stopped before it opened"));
@@ -483,7 +493,7 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
     cameraId: config.deviceId,
     videoFormat,
     lensCount,
-    recorder: outDir && settings.mode !== "off" ? new LiveRecorder(outDir, settings.mode, videoFormat, config.deviceId, lensCount) : null,
+    recorders: lensRecorders(outDir, settings.mode, videoFormat, config.deviceId, lensCount),
     bands,
     motion: bands[0] || null,
   };
@@ -570,12 +580,12 @@ async function startHub(config: CameraConfig, outDir: string): Promise<LiveHub> 
     } catch (error) {
       markFailed(error);
     } finally {
-      const saving = activeSession.recorder;
-      activeSession.recorder = null;
+      const saving = activeSession.recorders;
+      activeSession.recorders = [];
       activeSession.motion = null;
       if (session === activeSession) session = null;
       halt();
-      if (saving) await saving.stop();
+      for (const recorder of saving) await recorder.stop();
       if (currentHub(active)) hubs.delete(active.deviceId);
     }
   })();
