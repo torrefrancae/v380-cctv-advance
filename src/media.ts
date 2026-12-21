@@ -5,7 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { appRoot, ffmpegBin } from "./app-root.js";
 import { sameLibraryCamera, type LibraryCamera } from "./library-camera.js";
-import { readOriginMeta, type ClipOrigin, type LiveTrigger } from "./live-record.js";
+import { clearLiveFlag, clipStillRecording, readOriginMeta, type ClipOrigin, type LiveTrigger } from "./live-record.js";
 import { readCctvDay } from "./cctv-day.js";
 import { mp4Facts } from "./mp4-time.js";
 
@@ -118,6 +118,8 @@ export function listClips(outDir: string | undefined, day?: string, camera?: Lib
       const stat = fs.statSync(full);
       if (!stat.isFile() || stat.size <= 4096) continue;
       const meta = readOriginMeta(full);
+      const recording = clipStillRecording(full);
+      if (meta.live && !recording) clearLiveFlag(full);
       if (!sameLibraryCamera(meta.cameraId, camera)) continue;
       const facts = mp4Facts(full, stat.size, stat.mtimeMs);
       const file = `${date}/${name}`;
@@ -137,7 +139,7 @@ export function listClips(outDir: string | undefined, day?: string, camera?: Lib
         humanDetected: meta.humanDetected,
         humanScore: meta.humanScore,
         audio: facts.audio,
-        live: meta.live,
+        live: recording,
         lens: meta.lens,
       });
     }

@@ -39,13 +39,45 @@ export interface LiveRecordStatus {
 type SavedHandler = (file: string, trigger: LiveTrigger) => void;
 
 let active: LiveRecorder | null = null;
+const recorders = new Set<LiveRecorder>();
 let onSaved: SavedHandler | null = null;
+
+const LIVE_WRITE_MS = 15000;
+
+/** True only while this clip's recorder is still writing the unfinished file. */
+export function clipStillRecording(clip: string): boolean {
+  const partial = `${clip}.partial.mp4`;
+  try {
+    if (!fs.existsSync(partial)) return false;
+    if (Date.now() - fs.statSync(partial).mtimeMs > LIVE_WRITE_MS) return false;
+  } catch {
+    return false;
+  }
+  for (const recorder of recorders) {
+    if (recorder.isWriting(clip)) return true;
+  }
+  return false;
+}
+
+export function clearLiveFlag(clip: string) {
+  try {
+    const file = originFile(clip);
+    const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { live?: boolean };
+    if (!saved.live) return;
+    saved.live = false;
+    fs.writeFileSync(file, JSON.stringify(saved));
+  } catch {
+    /* The clip can stay unmarked if the sidecar is already gone. */
+  }
+}
 
 export function setLiveSavedHandler(handler: SavedHandler | null) {
   onSaved = handler;
 }
 
 export function liveRecordStatus(outDir?: string): LiveRecordStatus {
+  const writing = [...recorders].find((recorder) => recorder.isWriting(recorder.livePath()));
+  if (writing) return writing.status(outDir);
   if (!active) {
     return {
       recording: false,
@@ -193,6 +225,15 @@ export class LiveRecorder {
     this.quietTimer = setInterval(() => this.releaseQuietSegment(), 1000);
     this.quietTimer.unref();
     active = this;
+    recorders.add(this);
+  }
+
+  livePath(): string {
+    return this.finalPath;
+  }
+
+  isWriting(clip: string): boolean {
+    return !this.closed && Boolean(this.child) && this.child?.exitCode === null && Boolean(clip) && this.finalPath === clip;
   }
 
   /** Person badge only. A kept clip can outlive the sighting. */
@@ -350,7 +391,7 @@ export class LiveRecorder {
     const base = root || this.outDir;
     const rel = path.relative(base, this.finalPath || (full ? full.replace(/\.partial\.mp4$/i, "") : "")).split(path.sep).join("/");
     return {
-      recording: !this.closed && Boolean(this.child),
+      recording: !this.closed && Boolean(this.child) && this.child?.exitCode === null,
       file: rel ? rel.replace(/\.partial\.mp4$/i, ".mp4") : "",
       bytes,
       mode: this.mode,
@@ -437,6 +478,7 @@ export class LiveRecorder {
     await this.rotating;
     await this.closeSegment();
     if (active === this) active = null;
+    recorders.delete(this);
   }
 
   private pushPreroll(chunk: Buffer) {
@@ -543,8 +585,10 @@ export class LiveRecorder {
       error = (error + chunk.toString()).slice(-400);
     });
     this.child.on("error", () => undefined);
-    this.child.on("close", (code) => {
+    const child = this.child;
+    child.on("close", (code) => {
       if (code && code !== 255 && error) console.error(error.trim());
+      if (this.child === child) void this.closeSegment();
     });
     if (flushPreroll) this.flushPreroll();
     else this.audioInput()?.write(Buffer.alloc(AUDIO_RATE / 5));
@@ -563,7 +607,7 @@ export class LiveRecorder {
   }
 
   private queueLivePublish() {
-    if (this.publishBusy || this.closed || !this.child || !this.partial || !this.finalPath) return;
+    if (this.publishBusy || this.closed || !this.child || this.child.exitCode !== null || !this.partial || !this.finalPath) return;
     this.publishBusy = true;
     this.publishing = this.publishing.then(() => this.publishLive()).finally(() => {
       this.publishBusy = false;
@@ -591,7 +635,7 @@ export class LiveRecorder {
       });
       child.on("close", (code) => {
         try {
-          if (code === 0 && this.partial === partial && fs.existsSync(snap) && fs.statSync(snap).size > 4096) {
+          if (code === 0 && this.partial === partial && this.child?.exitCode === null && fs.existsSync(snap) && fs.statSync(snap).size > 4096) {
             fs.renameSync(snap, finalPath);
             writeOrigin(finalPath, "live", {
               trigger,
@@ -697,7 +741,8 @@ export class LiveRecorder {
         resolve();
         });
       };
-      child.once("close", finish);
+      if (child.exitCode !== null) finish();
+      else child.once("close", finish);
       try {
         child.stdin?.end();
         audio?.end();
