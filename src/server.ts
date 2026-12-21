@@ -27,7 +27,7 @@ import { warmFaceDetect } from "./face-detect.js";
 import { streamLiveAudio } from "./live-audio.js";
 import { applyLiveRecordPreference, liveHumanDetect, liveLensMotion, liveMotionPercent, liveTalkAuth, stopLive, streamLive } from "./live.js";
 import { pushTalkPcm, stopTalk } from "./talk.js";
-import { liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
+import { liveMotionClips, liveRecordStatus, setLiveSavedHandler } from "./live-record.js";
 import { isLiveRecordEnabled, LIVE_SEGMENT_SECONDS, readLiveSettings, writeLiveSettings } from "./live-settings.js";
 import { unmuteMachineSpeakers } from "./speakers.js";
 import { ensureThumb } from "./thumb.js";
@@ -465,7 +465,25 @@ const handleRequest: http.RequestListener = async (req, res) => {
       const day = (url.searchParams.get("day") || "").trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Use a day like 2026-12-03");
       const outDir = resolveOutDir(url.searchParams.get("outDir") ?? undefined);
-      send(res, 200, readCctvDay(path.join(outDir, day), day));
+      const book = readCctvDay(path.join(outDir, day), day);
+      for (const live of liveMotionClips()) {
+        if (!live.file.startsWith(day + "/")) continue;
+        const entry = {
+          id: live.file,
+          file: live.file,
+          trigger: "motion" as const,
+          startedAt: new Date(live.startedAt || Date.now()).toISOString(),
+          endedAt: new Date().toISOString(),
+          motionMinPercent: live.minPercent,
+          motionMinSeconds: readLiveSettings().motionMinSeconds,
+          qualifiedSeconds: live.qualifiedSeconds,
+          graph: live.graph,
+        };
+        const index = book.clips.findIndex((clip) => clip.file === live.file);
+        if (index >= 0) book.clips[index] = entry;
+        else book.clips.push(entry);
+      }
+      send(res, 200, book);
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/play") {
@@ -953,6 +971,13 @@ function startPort80Redirect() {
     console.log(`HTTP port ${httpPort} redirects to HTTPS`);
   });
 }
+
+function stopForExit() {
+  stopLive();
+  setTimeout(() => process.exit(0), 5000);
+}
+process.on("SIGTERM", stopForExit);
+process.on("SIGINT", stopForExit);
 
 const port = Number(process.env.PORT || 8787);
 server.on("error", (error: NodeJS.ErrnoException) => {

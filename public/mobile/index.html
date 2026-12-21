@@ -3651,8 +3651,10 @@
         if (liveClipTimer) clearInterval(liveClipTimer);
         liveClipTimer = 0;
         if (wasLive) startClip(file, 0);
+        void showMotion(file);
         return;
       }
+      void showMotion(file);
       if (!video || video.paused || clipScrub) return;
       const length = clipLength(video);
       const follow = !length || video.currentTime >= length - 3;

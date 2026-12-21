@@ -45,6 +45,23 @@ let onSaved: SavedHandler | null = null;
 const LIVE_WRITE_MS = 15000;
 
 /** True only while this clip's recorder is still writing the unfinished file. */
+export interface LiveMotionClip {
+  file: string;
+  graph: CctvMotionPoint[];
+  startedAt: number;
+  minPercent: number;
+  qualifiedSeconds: number;
+}
+
+export function liveMotionClips(): LiveMotionClip[] {
+  const rows: LiveMotionClip[] = [];
+  for (const recorder of recorders) {
+    const row = recorder.liveMotion();
+    if (row) rows.push(row);
+  }
+  return rows;
+}
+
 export function clipStillRecording(clip: string): boolean {
   const partial = `${clip}.partial.mp4`;
   try {
@@ -157,6 +174,8 @@ function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+const claimedPaths = new Set<string>();
+
 function nextLivePath(outDir: string, at = new Date()): string {
   for (let step = 0; step < 120; step += 1) {
     const clock = new Date(at.getTime() + step * 1000);
@@ -164,12 +183,17 @@ function nextLivePath(outDir: string, at = new Date()): string {
     const time = `${pad(clock.getHours())}${pad(clock.getMinutes())}${pad(clock.getSeconds())}`;
     const folder = path.join(outDir, day);
     const full = path.join(folder, `${time}.mp4`);
-    if (!fs.existsSync(full) && !fs.existsSync(`${full}.partial.mp4`)) {
+    if (!claimedPaths.has(full) && !fs.existsSync(full) && !fs.existsSync(`${full}.partial.mp4`)) {
+      claimedPaths.add(full);
       fs.mkdirSync(folder, { recursive: true });
       return full;
     }
   }
   throw new Error("No free live clip name");
+}
+
+function releaseLivePath(full: string) {
+  if (full) claimedPaths.delete(full);
 }
 
 export class LiveRecorder {
@@ -219,7 +243,9 @@ export class LiveRecorder {
     private readonly videoFormat: "hevc" | "h264" = "hevc",
     private readonly cameraId = 0,
     private readonly lensCount = 1,
+    private readonly fixedLens = 0,
   ) {
+    if (this.fixedLens > 0) this.clipLens = this.fixedLens;
     this.applyMotionRules();
     this.setMode(mode);
     this.quietTimer = setInterval(() => this.releaseQuietSegment(), 1000);
@@ -230,6 +256,17 @@ export class LiveRecorder {
 
   livePath(): string {
     return this.finalPath;
+  }
+
+  liveMotion(): LiveMotionClip | null {
+    if (!this.isWriting(this.finalPath) || !this.graph.length) return null;
+    return {
+      file: path.relative(this.outDir, this.finalPath).split(path.sep).join("/"),
+      graph: this.graph.slice(),
+      startedAt: this.started,
+      minPercent: this.minPercent,
+      qualifiedSeconds: Math.round(this.qualifiedMs / 100) / 10,
+    };
   }
 
   isWriting(clip: string): boolean {
@@ -555,7 +592,9 @@ export class LiveRecorder {
     this.graph = [];
     this.lastGraphAt = 0;
     /* Microphone is 8 kHz PCM on a second pipe so the saved clip keeps the picture and the sound. */
-    this.clipLens = this.hotLens >= 1 && this.hotLens <= this.lensCount ? this.hotLens : 1;
+    this.clipLens = this.fixedLens > 0
+      ? this.fixedLens
+      : this.hotLens >= 1 && this.hotLens <= this.lensCount ? this.hotLens : 1;
     const crop = this.lensCount > 1
       ? `crop=iw:trunc(ih/${this.lensCount}/2)*2:0:${this.clipLens - 1}*trunc(ih/${this.lensCount}/2)*2`
       : "";
@@ -685,6 +724,7 @@ export class LiveRecorder {
     this.graph = [];
     this.lastGraphAt = 0;
     if (!child) {
+      releaseLivePath(this.finalPath);
       this.finalPath = "";
       return Promise.resolve();
     }
@@ -737,6 +777,7 @@ export class LiveRecorder {
         } catch {
           fs.rmSync(partial, { force: true });
         }
+        releaseLivePath(finalPath);
         this.finalPath = "";
         resolve();
         });
