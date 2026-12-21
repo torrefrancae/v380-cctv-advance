@@ -16,7 +16,9 @@ What a reader can verify in the source:
 
 - **Protocol, not a wrapper.** UDP discovery, a TCP 8800 session, and an AES-128-ECB password wrap before the secret leaves the PC.
 - **Two protocols, one player.** The same page also finds an ONVIF camera on the LAN, takes its RTSP URI, and draws it as one lens. A host that answers both searches is kept as the ONVIF camera.
-- **Every lens on one grid.** **All cameras** splits a stacked camera into its lenses and places the single-lens camera beside them. The grid uses the whole picture area. Each picture uses the full width of its part. **1**–**4** opens one part. **All** brings every part back. Layout, talk, and volume stay with the camera that supports them.
+- **Every lens on one grid.** **All cameras** splits a stacked camera into its lenses and places the single-lens camera beside them. The grid uses the whole picture area. Each picture uses the full width of its part. **1**-**4** opens one part. **All** brings every part back. Layout, talk, and volume stay with the camera that supports them. Motion is measured on each lens. The moving lens gets a **Motion** badge on its top right.
+- **Watch the clip while it is still recording.** Every 5 seconds the recorder writes a playable copy. **Videos** marks that copy **LIVE**. Open it and the picture catches up on the same 5-second beat, up to about 5 seconds behind the camera. When the recording ends, **LIVE** leaves and the finished clip stays.
+- **Keep the lens that moved.** A stacked camera stores only the lens with the motion, cropped to that lens. Playback is one picture, the same shape as a single-lens camera.
 - **Each camera keeps its own library.** Videos, Screenshots, and Faces follow the camera in the title list. New clips remember which camera made them. Older clips stay with the original camera. **All cameras** shows the combined library. The address stores the choice.
 - **One decrypt, many viewers.** A single HEVC pull is decoded once and fanned out as MJPEG. Extra browser tabs do not open extra camera sessions. An RTSP camera has its own pull, decoded once the same way.
 - **Motion with a budget.** A custom 160×90 frame diff. Percent and minimum-seconds gates drop short bursts. A softer continue window holds the file after motion fades.
@@ -26,10 +28,10 @@ What a reader can verify in the source:
 ## Highlights
 
 - **Camera list on the title.** Live, Videos, Screenshots, and Faces share one dropdown. Watch one camera, or choose **All cameras**. The address stores that choice, so a refresh opens the same camera.
-- **Live layouts.** Grid is the default: one column on a phone, two across with the third centered on a wide screen. Vertical, Horizontal, Focus, and Pair are one tap away. On one stacked camera, **1** / **2** / **3** opens a single lens. On **All cameras**, **1**–**4** opens one part and **All** restores the grid. A saved clip opens in those same layouts.
+- **Live layouts.** Grid is the default: one column on a phone, two across with the third centered on a wide screen. Vertical, Horizontal, Focus, and Pair are one tap away. On one stacked camera, **1** / **2** / **3** opens a single lens. On **All cameras**, **1**-**4** opens one part and **All** restores the grid. A saved clip opens in those same layouts.
 - **Scrub the motion.** Play and the clock sit on either side of the motion chart. Drag the chart and the clip follows. A clip with no graph still has the track.
-- **Motion readout while it is happening.** The badge shows percent, qualified seconds, and file size. Gray until the minimum time is met or a person is seen, then red. A person adds a score.
-- **Videos.** Day and hour groups, Motion / Streamed / Person marks, download and delete. Wide screens add Small, Medium, Large and Newest / Oldest.
+- **Motion readout while it is happening.** On one camera the badge shows percent, qualified seconds, and file size. Gray until the minimum time is met or a person is seen, then red. A person adds a score. On **All cameras**, each part has its own **Motion** badge on the top right.
+- **Videos.** Day and hour groups, LIVE / Motion / Streamed / Person marks, download and delete. A **LIVE** clip is the recording still in progress, refreshed every 5 seconds. Wide screens add Small, Medium, Large and Newest / Oldest.
 - **Screenshots.** A person hit saves a still, then rescans during the burst (default every 10 seconds) and stacks the frames under one thumbnail. Open it for the filmstrip.
 - **Faces.** BlazeFace crops those stills into collections. Scan on demand, or let the scheduler walk the last few hours.
 - **Notice you can hear.** A short MP3 chime on a live person hit and when a person still opens. Upload your own, or turn it off.
@@ -46,8 +48,8 @@ What a reader can verify in the source:
 
 | Screen | Role |
 | --- | --- |
-| **Live** | One camera or every lens on one grid, layout, talk, volume, motion qualify badge, person score |
-| **Videos** | The selected camera's day and hour groups, size and sort on a wide screen, the same layouts inside a clip, motion chart as the scrubber |
+| **Live** | One camera or every lens on one grid, layout, talk, volume, a motion badge on each moving camera, person score |
+| **Videos** | The selected camera's day and hour groups, a **LIVE** clip while recording is open, size and sort on a wide screen, the same layouts inside a clip, motion chart as the scrubber |
 | **Screenshots** | That camera's person stills, multi-frame filmstrip, older / newer inside the hour |
 | **Faces** | BlazeFace crops from that camera's screenshots, same day and hour browser |
 | **Setup** | V380 and ONVIF cameras, recording, person check, notice sound, face scan, keep window |
@@ -123,6 +125,7 @@ Day and hour rows. On a wide screen, thumbnail size is Small, Medium, or Large, 
 Marks on a video:
 
 - **Streamed** for continuous recording
+- **LIVE** while that clip is still recording. The playable copy updates every 5 seconds.
 - **Motion** for a motion-triggered clip
 - **Person** when a person was detected on that clip
 
@@ -132,7 +135,7 @@ Marks on a video:
 
 The picture should start while you are still looking at it, including clips copied off the camera months ago.
 
-Those older files are full-size HEVC (often 1920×3240, three lenses stacked) and the index sits at the **end** of the file. A player that waits to rebuild the whole clip before showing it will sit on "Preparing a copy…" for a long time, or never get there. Newer live recordings are already a small 640-wide picture with the index at the front, which is why they felt fine and the old ones did not.
+Those older files are full-size HEVC (often 1920×3240, three lenses stacked) and the index sits at the **end** of the file. A player that waits to rebuild the whole clip before showing it will sit on "Preparing a copy…" for a long time, or never get there. A new motion clip from a stacked camera is already cropped to the lens that moved, so it plays as one picture.
 
 Opening a clip now does three things:
 
@@ -140,7 +143,7 @@ Opening a clip now does three things:
 2. That request makes one phone-sized H.264 copy (640 wide, two threads, a keyframe up front) and streams it as fast as those two threads can go. Holding the file read to playback speed kept the first frames of a full-size old clip off the wire for more than a second, so the picture looked stuck. The next open stops that encode. It does not run a second full-size encode beside the one you are watching.
 3. If the play runs to the end, the same bytes are rewritten into a fast-start file under `runtime/previews/`. The next open of that clip is a plain file read. A fragmented copy is never served that way: Chrome spends seconds on Range probes and the picture stays black.
 
-Sound is in the copy when the saved clip has a microphone track. The player starts muted so a phone can autoplay, then follows the video volume. That 0–100 level is separate from the live microphone volume.
+Sound is in the copy when the saved clip has a microphone track. The player starts muted so a phone can autoplay, then follows the video volume. That 0-100 level is separate from the live microphone volume.
 
 Check this from a phone-sized window with:
 
@@ -167,8 +170,8 @@ flowchart LR
 
 1. UDP discovery finds V380 cameras. WS-Discovery finds ONVIF cameras on the same LAN.
 2. V380 login is on TCP 8800. The password is wrapped with AES-128-ECB before it leaves the PC. ONVIF uses the camera's RTSP URI. A camera with no login stays that way.
-3. Each camera has its own live pull. A stacked frame is split into lenses for **All cameras**. A single lens is drawn at the full width of its part. MJPEG is fanned out to browsers, and motion-gated or continuous MP4s are teed to disk with the camera id.
-4. Motion diffs low-res gray frames. Short bursts drop unless a person is found. The continue window holds after motion fades. Both cameras use the same motion, person, and face settings.
+3. Each camera has its own live pull. A stacked frame is split into lenses for **All cameras**. A single lens is drawn at the full width of its part. MJPEG is fanned out to browsers. While a clip is open, a playable copy is rewritten every 5 seconds and listed as **LIVE**.
+4. Motion is measured on each lens. The moving lens gets the top-right badge. A stacked camera saves only that lens, cropped so the clip looks like one camera. Short bursts drop unless a person is found. The continue window holds after motion fades. Both cameras use the same motion, person, and face settings.
 5. While motion is hot, the person detector rescans on an interval, force-keeps the clip, and appends stills under one Screenshots thumbnail.
 6. A separate face pass crops those stills with BlazeFace and groups them by burst.
 7. Videos, Screenshots, and Faces list only the camera in the address. **All cameras** lists both.
@@ -182,7 +185,7 @@ flowchart LR
 | UI | One responsive page for phone and desktop |
 | Notice sound | Bundled MP3, optional upload |
 | Media | ffmpeg (HEVC, MJPEG, gray motion frames) |
-| Motion | Custom frame-diff at 160×90 |
+| Motion | Custom frame-diff at 160×90 per lens |
 | Person detect | `@tensorflow/tfjs` + COCO-SSD + `jpeg-js` |
 | Face crops | `@tensorflow-models/blazeface` |
 | Device list | `sql.js` for Scan V380 |

@@ -56,7 +56,7 @@ function grab(source: string, dest: string, seek: boolean): Promise<void> {
     args.push(
       "-i", source,
       "-frames:v", "1",
-      "-vf", "crop=iw:trunc(ih/3/2)*2:0:0,scale=320:-2",
+      "-vf", "crop=iw:if(gt(ih\\,iw)\\,trunc(ih/3/2)*2\\,ih):0:0,scale=320:-2",
       "-q:v", "5",
       "-update", "1",
       partial,
